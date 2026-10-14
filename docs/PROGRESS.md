@@ -3,6 +3,20 @@
 Newest first. Every session that changes the project appends here: what landed,
 what was decided, what's next. The stable plan lives in [PLAN.md](PLAN.md).
 
+## 2026-12-04 — session 50: TRGO fix published; branch sync; EVLSERVO1 attached
+
+- **The break/control-interrupt fix from the 2026-10-14 local merge validation was never pushed.** Local `main`
+  had diverged from GitHub since 2026-10-14 (its merges were redone as PRs #4–#12),
+  and upstream still triggered the injected ADC sequence on TIM1_CC4. Ported onto
+  `origin/main` unchanged: TRGO = OC4REF, injected trigger TIM1_TRGO (`JEXTSEL` 0).
+  **F302 fw 41, G474 fw 45** (H743 untouched). F302 was verified on bench 2 at
+  the time (local merge validation, 2026-10-14); not re-run on hardware on top of session 49's trips.
+- Branches: all `claude/*` branches were merged; deleted. Uncommitted work found on
+  local `main` saved to `wip/link-deframer-fuzz` (G474 `link` feature, deframer fuzz test).
+- **New platform: ST EVLSERVO1** (STSPIN32G4 = STM32G431 + gate driver, 2× STL160N10F8
+  per switch, 0.5 mΩ shunts at 0.01 V/A, ±165 A). SWD and VCP (COM5) validated, no motor;
+  factory flash backed up to `hw/evlservo1/` (untracked). Notes in `hw/README.md`.
+
 ## 2026-12-01 — session 49: safe state on a crash, under-voltage and alternating overcurrent trips
 
 From a safety review of `main` at `a63879f`; the two drive trips reproduced
@@ -118,6 +132,49 @@ Found by the twin's DC-link review. **F302 fw 37, G474 fw 41, H743 fw 3**
 - **Open:** an active short (all low sides on) would stop the pumping, but
   at speed it puts ψ·ω/L of short-circuit current through the winding;
   whether that is safe is per motor and needs the bench.
+
+## 2026-10-14 — local merge validation (unnumbered; published in session 50): branches merged, validated on bench 2; a break stopped the control interrupt
+
+_Written on a local `main` that was never pushed. The session numbers 45–47 in it are
+local ones (upstream: 45, 47, 48), and the fw numbers below (F302 37, G474 41) were local builds that clash
+with the published ones; the fix ships as F302 fw 41, G474 fw 45 (session 50)._
+
+Merged into `main`: `claude/docs-backlog`, `claude/hall-speed-fixes` (session
+45), `claude/brk-fault-latch` (46), `claude/charming-feynman-a57o83` (47).
+**F302 fw 37, G474 fw 41, H743 fw 3** (each branch build claimed 36/40/2;
+nvparam unchanged, the bench table survived the flash). CI's checks pass
+locally. Data and scripts: `testresults/merge-validate/` (`run.sh`,
+`run_six.sh`, `analyze.py`). Bench 2: F302 + motor 3, 18 V.
+
+- **Hall FOC / tracker (45, 47):** 200, 300, 500, −300 rad/s el hold their
+  target (mean within 0.3 rad/s el), peak phase current ≤ 0.72 A; hall
+  position 720° mech runs, no fault.
+- **Flying I-f entry (47):** from hall FOC at 200 rad/s el into I-f at −0.5 A
+  and +0.5 A: the rotor stays at 199.8 rad/s el both ways (hall edge count),
+  peaks 0.86 A both. No pole slip.
+- **Tiny `iq_limit` (47):** 0.08 A, sensorless start: ramp then `ST_STALL`,
+  the link stays up — no ISR panic.
+- **Hall six-step (47)**, on a temporary `--features sixstep` image (the
+  stock F302 build leaves six-step out, and NAKs it): handover from hall FOC
+  at 300 rad/s el runs on (slowest 251, settles 301, peak 0.57 A); live
+  reversal ±250 reaches −249 in 120° and in 180°, peak 0.82 A, no fault. The
+  thin 180° margin the sim showed is not one on this motor.
+- **Break latch (46) — found and fixed a stopped control loop.** A break
+  (forced with `EGR.BG` over OpenOCD while running hall FOC) cleared MOE and
+  latched BIF as designed, but the injected ADC sequence that clocks the
+  control interrupt triggered on the **TIM1_CC4 event, which the advanced
+  timer gates with MOE**: the interrupt stopped, telemetry froze, and Off
+  could not re-arm (state stuck at `ST_FAULT_DRV` until reset). The sim has
+  no ADC trigger, so its test could not see it. Fix (both boards): TRGO =
+  OC4REF (`MMS` 7) and the injected trigger on TIM1_TRGO (`JEXTSEL` 0) —
+  OC4REF's rising edge is the same down-count CC4 match, before the MOE
+  gate. On the bench: break → trip → Off → start → running, MOE and BIF
+  re-armed; hall FOC 300/500 and sensorless 400 rad/s el match the CC4
+  trigger to the third decimal (i_q, i_d, v_q, θ error), same frame rate.
+  **G474: the same change, built but not run on hardware.**
+- Still not exercised: a real DIAG/EN pulse through PA6 (the bench supply's
+  1.5 A limit sits under the L6230's 2.8 A trip; the pin path is checked by
+  register: PA6 AF6, BKE, active low, 8-sample filter).
 
 ## 2026-10-14 — session 45: review fixes — an ISR panic, hall six-step current, long-run hall tracking
 

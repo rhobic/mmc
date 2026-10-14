@@ -197,7 +197,7 @@ static SHARED: Shared<BURST> = Shared::new(
     DriveConfig {
         spec: SPEC,
         kind: DeviceKind::BoardF302,
-        fw_version: 40,
+        fw_version: 41,
         name: "mmc-f302",
         defaults: DEFAULTS,
     },
@@ -446,6 +446,14 @@ async fn init(spawner: Spawner) {
         r.ccer().modify(|w| w.set_cce(4, true));
     }
     pwm.set_mms2_selection(pac::timer::vals::Mms2::COMPARE_OC5);
+    // TRGO follows OC4REF, whose rising edge is the CC4 match on the down-
+    // count: the injected (current) sequence triggers from it rather than
+    // from the CC4 event, which the advanced timer gates with MOE — a break
+    // would otherwise stop the control interrupt itself, and with it the
+    // drive's fault handling and the Off that re-arms it (bench, fw 37).
+    pwm.regs_advanced()
+        .cr2()
+        .modify(|w| w.set_mms(pac::timer::vals::Mms::COMPARE_OC4));
     // Hardware break on DIAG/EN (PA6 = TIM1_BKIN, AF6, pull-up kept from
     // `diag`): the line low clears MOE at once, and with OSSI the channels
     // then drive their idle level, low, so the L6230 inputs never float (a
@@ -558,10 +566,11 @@ fn init_adc() {
         w.set_smp(5, SampleTime::CYCLES19_5); // IN15 BEMF W PA7
     });
 
-    // Injected: 4 conversions on TIM1_CC4 (JEXTSEL 1).
+    // Injected: 4 conversions on TIM1_TRGO = OC4REF (JEXTSEL 0): the CC4
+    // instant, but not gated by MOE (see the TIM1 setup).
     adc.jsqr().write(|w| {
         w.set_jl(3);
-        w.set_jextsel(1);
+        w.set_jextsel(0);
         w.set_jexten(Exten::RISING_EDGE);
         w.set_jsq(0, 1); // iU
         w.set_jsq(1, 7); // iV
