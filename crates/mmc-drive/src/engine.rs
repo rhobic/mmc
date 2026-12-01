@@ -35,6 +35,14 @@ const I_SLEW: f32 = 2.0; // A/s
 const CAL_TICKS: u32 = 8192;
 /// Drive shuts off if the host goes silent this long (capture keep-alives).
 const DEADMAN_S: f32 = 2.0;
+/// A run trips on the bus below this fraction of `vbus_min_run` (the start
+/// threshold), so a bus that sits at the threshold does not chatter.
+const UV_TRIP_FRACTION: f32 = 0.85;
+/// Overcurrent debounce: an over sample adds [`OC_STRIKE`], a clean one
+/// takes 1 off, and [`OC_TRIP`] trips: two in a row, or one every other
+/// sample within three.
+const OC_STRIKE: u8 = 2;
+const OC_TRIP: u8 = 4;
 /// Consecutive low-observer-flux time before the stall fault trips.
 const STALL_S: f32 = 0.1;
 /// Invalid hall states tolerated in a row (a glitch) before the hall fault.
@@ -472,13 +480,25 @@ impl Engine {
         if self.mode != mode::OFF {
             let fault = if b.driver_fault() {
                 Some(ST_FAULT_DRV)
-            } else if self.vbus_filt > spec.vbus_max {
+            } else if self.vbus_filt > spec.vbus_max
+                || self.vbus_filt < UV_TRIP_FRACTION * spec.vbus_min_run
+            {
+                // Under the bus a run needs, the modulator scales duties
+                // for a bus that is not there (and the driver may already
+                // be in its own undervoltage lockout, outputs dead).
                 Some(ST_FAULT_VBUS)
             } else {
                 let lim = spec.i_trip;
                 let oc = i_abc.a.abs() > lim || i_abc.b.abs() > lim || i_abc.c.abs() > lim;
-                self.oc_strikes = if oc { self.oc_strikes + 1 } else { 0 };
-                (self.oc_strikes >= 2).then_some(ST_FAULT_OC)
+                // Leaky: two over samples in a row still trip, but so does
+                // an overcurrent on every other sample, which a counter
+                // that a clean sample reset to zero never saw.
+                self.oc_strikes = if oc {
+                    (self.oc_strikes + OC_STRIKE).min(OC_TRIP)
+                } else {
+                    self.oc_strikes.saturating_sub(1)
+                };
+                (self.oc_strikes >= OC_TRIP).then_some(ST_FAULT_OC)
             };
             if let Some(f) = fault {
                 self.trip(sh, b, f);
@@ -1623,7 +1643,7 @@ impl Engine {
                 sh.burst_abort();
             }
             // Only a start from Off clears the overcurrent debounce: a live
-            // switch keeps a pending strike, so the 2-strike debounce spans
+            // switch keeps a pending strike, so the debounce spans
             // the switch transient (review follow-up, origin `5bc16cd`).
             if self.mode == mode::OFF {
                 self.oc_strikes = 0;

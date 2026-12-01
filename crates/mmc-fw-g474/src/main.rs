@@ -50,7 +50,6 @@ use embassy_stm32::{bind_interrupts, peripherals};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
 use embassy_time::{Duration, Ticker};
-use panic_halt as _;
 
 use mmc_drive::{nvparam, BurstBuffer, DriveConfig, Engine, ParamStore, Shared};
 use mmc_hal::{BoardSpec, MotorBoard, Sample};
@@ -209,7 +208,7 @@ static SHARED: Shared<BURST> = Shared::new(
     DriveConfig {
         spec: SPEC,
         kind: DeviceKind::BoardG474,
-        fw_version: 43,
+        fw_version: 44,
         name: "mmc-g474",
         defaults: DEFAULTS,
     },
@@ -362,6 +361,10 @@ async fn main(spawner: Spawner) {
     let (tx, rx) = uart.split();
 
     init_motor_peripherals();
+    // The control tick feeds the watchdog from here on; it keeps counting
+    // under a debugger halt unless frozen there.
+    pac::DBGMCU.apb1lfzr().modify(|w| w.set_iwdg(true));
+    embassy_stm32::wdg::IndependentWatchdog::new(p.IWDG, WATCHDOG_US).unleash();
 
     spawner.spawn(rx_task(rx, store).unwrap());
     spawner.spawn(tx_task(tx).unwrap());
@@ -654,6 +657,48 @@ async fn send(tx: &mut UartTx<'static, Async>, msg: &Message) {
     }
 }
 
+// ------------------------------------------------------------ safe state
+
+/// Watchdog timeout [µs]. The control tick feeds it, so a tick that stops
+/// (a panic, a fault, the ADC trigger lost) resets the MCU, and a reset
+/// leaves the bridge off. Generous next to a 100 µs tick, so nothing that
+/// legitimately delays the tick (a flash erase on the other bank does not)
+/// comes near it.
+const WATCHDOG_US: u32 = 250_000;
+
+/// The bridge off from any context, with nothing else assumed working:
+/// the phase enables low (every leg Hi-Z, both switches open) and MOE
+/// cleared. Enables first: with MOE clear the outputs idle low, which with
+/// EN still high would short the windings through the low sides.
+fn stage_safe() {
+    GPIOB.bsrr().write(|w| {
+        for pin in [13, 14, 15] {
+            w.set_br(pin, true);
+        }
+    });
+    TIM1.bdtr().modify(|w| w.set_moe(false));
+}
+
+/// A panic halts with the bridge off. (`panic_halt` left the last compares
+/// and enables on the winding, with the deadman, which runs in the tick,
+/// gone with it.) The watchdog then resets the MCU.
+#[panic_handler]
+fn panic(_: &core::panic::PanicInfo) -> ! {
+    cortex_m::interrupt::disable();
+    stage_safe();
+    loop {
+        cortex_m::asm::nop();
+    }
+}
+
+#[cortex_m_rt::exception]
+unsafe fn HardFault(_: &cortex_m_rt::ExceptionFrame) -> ! {
+    stage_safe();
+    loop {
+        cortex_m::asm::nop();
+    }
+}
+
 // ------------------------------------------------------------- control ISR
 
 /// The control loop, clocked by the injected-conversion ADC interrupt (which
@@ -677,4 +722,8 @@ unsafe extern "C" fn ADC1_2() {
     }
     *pwm_phase = 0;
     engine.tick(&SHARED, &mut G474Board);
+    // Fed only by a completed tick.
+    pac::IWDG
+        .kr()
+        .write(|w| w.set_key(pac::iwdg::vals::Key::RESET));
 }

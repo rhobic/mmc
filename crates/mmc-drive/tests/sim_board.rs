@@ -36,6 +36,10 @@ struct SimBoard {
     vbus_sensed: f32,
     /// The gate driver's fault line.
     drv_fault: bool,
+    /// Added to phase A's sensed current on every other sample [A]: an
+    /// overcurrent the debounce must not miss for alternating.
+    glitch_a: f32,
+    samples: u32,
 }
 
 impl SimBoard {
@@ -51,6 +55,8 @@ impl SimBoard {
             theta_m_total: 0.0,
             vbus_sensed: VBUS,
             drv_fault: false,
+            glitch_a: 0.0,
+            samples: 0,
         }
     }
 
@@ -109,7 +115,11 @@ impl SimBoard {
 
 impl MotorBoard for SimBoard {
     fn sample(&mut self) -> Sample {
-        let i = self.motor.phase_currents();
+        let mut i = self.motor.phase_currents();
+        self.samples = self.samples.wrapping_add(1);
+        if self.samples.is_multiple_of(2) {
+            i.a += self.glitch_a;
+        }
         Sample {
             phase_volts: [i.a, i.b, i.c].map(|i| AMP_ZERO - VOLTS_PER_AMP * i),
             vbus: self.vbus_sensed,
@@ -1392,5 +1402,63 @@ fn an_over_voltage_after_a_trip_is_reported() {
             st,
             "{hz} Hz: over-voltage outranks the trip"
         );
+    }
+}
+
+/// An overcurrent on every other sample trips: the debounce used to reset
+/// on each clean sample in between, and +3 A on alternate samples (over
+/// this board's 2.5 A trip) ran on indefinitely. A single glitch still does
+/// not trip. Open-loop voltage, so no current loop answers the glitch.
+#[test]
+fn an_alternating_overcurrent_trips() {
+    for hz in RATES {
+        let mut rig = Rig::new(hz);
+        rig.send(&Message::SetDrive(DriveMode::OpenLoopVoltage {
+            volts: 0.5,
+            omega_e: 50.0,
+        }));
+        rig.run(0.2);
+        assert_eq!(rig.sh.state(), ST_RUN, "{hz} Hz: running");
+        rig.board.glitch_a = 3.0;
+        rig.run(0.01);
+        assert_eq!(rig.sh.state(), mmc_drive::ST_FAULT_OC, "{hz} Hz: tripped");
+        assert_eq!(rig.board.enables, 0, "{hz} Hz: stage off");
+    }
+    // One over sample alone is a glitch, not a fault.
+    let mut rig = Rig::new(10_000);
+    rig.send(&Message::SetDrive(DriveMode::OpenLoopVoltage {
+        volts: 0.5,
+        omega_e: 50.0,
+    }));
+    rig.run(0.2);
+    rig.board.glitch_a = 3.0;
+    rig.run(1.0 / 10_000.0);
+    rig.board.glitch_a = 0.0;
+    rig.run(0.1);
+    assert_eq!(rig.sh.state(), ST_RUN, "a single glitch does not trip");
+}
+
+/// A bus that sags under the run threshold while running trips, instead of
+/// running on with duties scaled for a bus that is not there (which reached
+/// 0.95 with the sense reading 0.5 V). A bus at the threshold does not.
+#[test]
+fn a_bus_sag_while_running_trips() {
+    let st = mmc_drive::ST_FAULT_VBUS;
+    for hz in RATES {
+        let mut rig = Rig::new(hz);
+        rig.send(&Message::SetDrive(DriveMode::IfCurrent {
+            amps: 0.3,
+            omega_e: 50.0,
+        }));
+        rig.run(0.2);
+        assert_eq!(rig.sh.state(), ST_RUN, "{hz} Hz: running");
+        // At the start threshold (sim board: 5 V) it runs on.
+        rig.board.vbus_sensed = 5.0;
+        rig.run(0.05);
+        assert_eq!(rig.sh.state(), ST_RUN, "{hz} Hz: at the threshold");
+        rig.board.vbus_sensed = 0.5;
+        rig.run(0.01);
+        assert_eq!(rig.sh.state(), st, "{hz} Hz: tripped on the sag");
+        assert_eq!(rig.board.enables, 0, "{hz} Hz: stage off");
     }
 }

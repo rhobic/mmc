@@ -36,7 +36,6 @@ embassy-time = { version = "0.5.1", features = ["tick-hz-1_000_000"] }
 
 cortex-m = { version = "0.7.7", features = ["critical-section-single-core"] }
 cortex-m-rt = "0.7.5"
-panic-halt = "1.0.0"
 
 [profile.release]
 lto = true
