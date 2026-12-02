@@ -3,6 +3,47 @@
 Newest first. Every session that changes the project appends here: what landed,
 what was decided, what's next. The stable plan lives in [PLAN.md](PLAN.md).
 
+## 2026-12-01 — session 49: safe state on a crash, under-voltage and alternating overcurrent trips
+
+From a safety review of `main` at `a63879f`; the two drive trips reproduced
+in `sim_board` before fixing. **F302 fw 40, G474 fw 44, H743 fw 5**
+(nvparam unchanged).
+
+- **A panic or HardFault left the bridge driven.** Both power boards used
+  `panic_halt`, with no HardFault handler and no watchdog: a panic in the
+  control tick (the F302 image has bounds checks and an `unwrap` there)
+  halted with the last compares and enables on the winding, and the
+  deadman, which runs in the tick, gone with it. Only the L6230's own
+  2.8 A limit was left. Now a panic and a HardFault both drive the phase
+  enables low (every leg Hi-Z) and clear MOE before halting, and an IWDG
+  (250 ms) fed only by a completed tick resets the MCU if the tick stops
+  for any reason (a panic, the ADC trigger lost), which also leaves the
+  bridge off. 250 ms clears the one legitimate stall, the F302's
+  single-bank flash erase while persisting (≤ 40 ms). The watchdog is
+  frozen under a debugger halt. **Not run on hardware**: check on the bench
+  that a forced panic leaves the phases floating and the board resets, and
+  that persisting parameters does not trip the watchdog.
+- **No under-voltage check while running.** `vbus_min_run` was only
+  checked at start; with the bus sense reading 0.5 V mid-run the drive ran
+  on, scaling duties for that bus up to 0.95. A run now trips
+  `ST_FAULT_VBUS` below 0.85 × `vbus_min_run` (filtered bus, so a sag must
+  last ~ms; the margin keeps a bus at the threshold from chattering). The
+  F302's `vbus_min_run` rises 5.0 → 6.5 V, above the L6230's undervoltage
+  lockout (off below 5.5 V, back above 6.3 V), so a start can no longer
+  report running with dead outputs; its run trip is then 5.5 V. The G474
+  (STSPIN830) keeps 5.0 V. Test `a_bus_sag_while_running_trips`.
+- **An overcurrent on alternate samples never tripped.** The two-strike
+  debounce reset on every clean sample, so +3 A on every other tick (over
+  the sim board's 2.5 A trip) ran on. It is now leaky: an over sample adds
+  2, a clean one takes 1 off, 4 trips. Two in a row trip as before; a
+  single glitch still does not. Test `an_alternating_overcurrent_trips`.
+- Cost: F302 50 400 of 63 488 bytes (+16), G474 59 912 (+296).
+- Still open from the same review: a trip racing a host command can lose
+  the trip reason; d and q current are limited separately (√2 × `iq_limit`
+  combined); the deadman is fed by bytes before the CRC; the zero-current
+  offsets are not range-checked; the first fault is overwritten by a later
+  bus fault.
+
 ## 2026-10-15 — session 48: hall speed after a glitch, the tracker at speed
 
 From a review pass over `mmc_core::hall`; each reproduced before fixing.

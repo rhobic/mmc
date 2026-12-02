@@ -55,7 +55,6 @@ use embassy_stm32::timer::simple_pwm::PwmPin;
 use embassy_stm32::timer::{Ch1, Ch2, Ch3, Channel as TimCh};
 use embassy_stm32::usart::{self, RingBufferedUartRx, Uart, UartTx};
 use embassy_stm32::{bind_interrupts, peripherals};
-use panic_halt as _;
 
 use mmc_drive::{link, nvparam, BurstBuffer, DriveConfig, Engine, ParamStore, Shared};
 use mmc_hal::{BoardSpec, MotorBoard, Sample};
@@ -99,7 +98,10 @@ const SPEC: BoardSpec = BoardSpec {
     // proved it until the new motor is characterised.
     i_trip: 1.5,
     vbus_max: 30.0,
-    vbus_min_run: 5.0,
+    // Above the L6230's undervoltage lockout (off below 5.5 V, back on
+    // above 6.3 V): under it the drive would report running with dead
+    // outputs.
+    vbus_min_run: 6.5,
     max_duty: MAX_DUTY,
     // L6230 R_DS(on) HS + LS ≈ 1.35 Ω typ → ~0.68 Ω conducting per leg, plus
     // the 0.33 Ω shunt duty-weighted ≈ 0.32 Ω. Datasheet-typical, not yet
@@ -195,7 +197,7 @@ static SHARED: Shared<BURST> = Shared::new(
     DriveConfig {
         spec: SPEC,
         kind: DeviceKind::BoardF302,
-        fw_version: 39,
+        fw_version: 40,
         name: "mmc-f302",
         defaults: DEFAULTS,
     },
@@ -496,6 +498,10 @@ async fn init(spawner: Spawner) {
             },
             0,
         ));
+        // The watchdog starts with the tick that feeds it; it keeps
+        // counting under a debugger halt unless frozen there.
+        pac::DBGMCU.apb1fzr().modify(|w| w.set_iwdg(true));
+        embassy_stm32::wdg::IndependentWatchdog::new(p.IWDG, WATCHDOG_US).unleash();
         cortex_m::peripheral::NVIC::unmask(pac::Interrupt::ADC1);
     }
 
@@ -619,6 +625,47 @@ async fn tx_task(tx: UartTx<'static, Async>) {
     link::Metered::new(&SHARED, cortex_m::peripheral::DWT::cycle_count, link).await
 }
 
+// ------------------------------------------------------------ safe state
+
+/// Watchdog timeout [µs]. The control tick feeds it, so a tick that stops
+/// (a panic, a fault, the ADC trigger lost) resets the MCU, and a reset
+/// leaves the bridge off. Above the one wait that legitimately stops the
+/// tick: a flash page erase while persisting (single bank, ≤ 40 ms).
+const WATCHDOG_US: u32 = 250_000;
+
+/// The bridge off from any context, with nothing else assumed working:
+/// the phase enables low (every leg Hi-Z, both switches open) and MOE
+/// cleared. Enables first: with MOE clear the outputs idle low, which with
+/// EN still high would short the windings through the low sides.
+fn stage_safe() {
+    pac::GPIOC.bsrr().write(|w| {
+        for pin in [10, 11, 12] {
+            w.set_br(pin, true);
+        }
+    });
+    pac::TIM1.bdtr().modify(|w| w.set_moe(false));
+}
+
+/// A panic halts with the bridge off. (`panic_halt` left the last compares
+/// and enables on the winding, with the deadman, which runs in the tick,
+/// gone with it.) The watchdog then resets the MCU.
+#[panic_handler]
+fn panic(_: &core::panic::PanicInfo) -> ! {
+    cortex_m::interrupt::disable();
+    stage_safe();
+    loop {
+        cortex_m::asm::nop();
+    }
+}
+
+#[cortex_m_rt::exception]
+unsafe fn HardFault(_: &cortex_m_rt::ExceptionFrame) -> ! {
+    stage_safe();
+    loop {
+        cortex_m::asm::nop();
+    }
+}
+
 // ------------------------------------------------------------- control ISR
 
 /// The control loop, clocked by the injected end-of-sequence interrupt
@@ -639,4 +686,8 @@ unsafe extern "C" fn ADC1() {
     }
     *pwm_phase = 0;
     engine.tick(&SHARED, board);
+    // Fed only by a completed tick.
+    pac::IWDG
+        .kr()
+        .write(|w| w.set_key(pac::iwdg::vals::Key::RESET));
 }
