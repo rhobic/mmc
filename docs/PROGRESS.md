@@ -37,8 +37,8 @@ motor: bring-up report").
   negative speed drives the hub (force at the shell); forward only
   freewheels it. The drive direction is CLOCKWISE looking at the side the
   wires come out of the motor** (critical for the winch; recorded in
-  `../winch-hub/docs/STATUS.md`). The sign holds for the phase wiring as
-  connected on 2026-12-04, whose wire-to-U/V/W mapping was not written down. So the measured J and drag are the motor and gearbox
+  `../winch-hub/docs/STATUS.md`). Phase wiring: blue U, yellow V, green W;
+  the cable exits opposite the disc (anticlockwise seen from the disc side). So the measured J and drag are the motor and gearbox
   themselves; the bare, unloaded shell adds too little to see. The drive
   direction for the winch is negative.
 - **Speed PI** from `tools/profile.py`'s rule at bw 25 rad/s el: kp 0.071,

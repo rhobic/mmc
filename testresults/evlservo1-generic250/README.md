@@ -9,10 +9,13 @@ the motor of `../winch-hub`. Session log: `docs/PROGRESS.md` sessions 51–52.
   out of the motor.** In the other direction the freewheel overruns: the motor
   spins but puts no force on the shell. Clockwise from the wire side is the
   only wind-in direction. Measured by the user at the bench, 2026-12-04.
-- With the phase wires as connected on 2026-12-04, that is a **negative** speed
-  command. The wire-to-U/V/W mapping was not written down. Swapping any two
-  phase wires flips the sign, so after any rewiring check the sign again with a
-  low-current run before rope goes on.
+- **Phase wiring: blue = U, yellow = V, green = W.** With that mapping the
+  clockwise drive is a **negative** speed command. Swapping any two phase wires
+  flips the sign, so after any rewiring check the sign again with a low-current
+  run before rope goes on.
+- The cable exits on the side opposite the brake disc, so clockwise from the
+  wire side is anticlockwise seen from the disc side (the winch fits its printed
+  CW sleeve end for end).
 - The same note is in `../winch-hub/docs/STATUS.md` and its `CLAUDE.md`.
 
 ## Measured
