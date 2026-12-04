@@ -966,7 +966,51 @@ fn hall_foc_resumes_at_speed() {
 /// Sensorless from standstill on high-frequency injection (`hfi_v` > 0) on
 /// a salient, saturating motor: lock, polarity test, run on the tracker,
 /// ending at the commanded speed and direction without a fault.
+/// `hfi-shadow` builds: sensorless runs on the flux observer and the HFI
+/// tracker shadows it, its axis less the observer's (mod π) on `theta_err`.
+/// On a salient motor with no cross-saturation the two agree.
 #[test]
+#[cfg(feature = "hfi-shadow")]
+fn hfi_shadows_the_flux_observer() {
+    let mut motor = PmsmParams::small_bldc();
+    motor.lq = 1.25 * motor.ld;
+    let mut rig = Rig::build(10_000, motor, false);
+    for (id, v) in [
+        (param::HFI_V, 1.0),
+        (param::HFI_XI, 0.11),
+        (param::HFI_BW, 150.0),
+    ] {
+        assert!(matches!(
+            rig.send(&Message::SetParam { id, value: v }),
+            Message::Ack { .. }
+        ));
+    }
+    rig.send(&Message::SetDrive(DriveMode::Sensorless {
+        amps: 0.5,
+        omega_e: 400.0,
+    }));
+    rig.run(3.0);
+    let mut worst = 0.0f32;
+    for _ in 0..200 {
+        rig.run_with(0.001, true);
+        worst = worst.max(rig.telem(channel::THETA_ERR).abs());
+    }
+    let w = rig.board.motor.omega_e();
+    println!("HFI shadow: {w:.0} rad/s el, worst tracker - observer {worst:.3} rad");
+    assert_eq!(
+        rig.telem(channel::STATE) as u8,
+        mmc_drive::ST_RUN,
+        "on the observer"
+    );
+    assert!((w - 400.0).abs() < 40.0, "ended at {w:.0} rad/s el");
+    assert!(worst < 0.25, "tracker off the observer by {worst:.3} rad");
+}
+
+#[test]
+#[cfg_attr(
+    feature = "hfi-shadow",
+    ignore = "a hfi-shadow build starts sensorless on I-f, HFI only shadowing"
+)]
 fn hfi_starts_a_salient_motor_from_standstill() {
     let mut motor = PmsmParams::small_bldc();
     motor.lq = 1.25 * motor.ld;
@@ -1004,6 +1048,10 @@ fn hfi_starts_a_salient_motor_from_standstill() {
 #[cfg_attr(
     feature = "fixq",
     ignore = "the integer HFI path has no observer handover"
+)]
+#[cfg_attr(
+    feature = "hfi-shadow",
+    ignore = "a hfi-shadow build starts sensorless on I-f, HFI only shadowing"
 )]
 fn hfi_hands_back_and_reverses_through_zero() {
     let mut motor = PmsmParams::small_bldc();
@@ -1064,6 +1112,10 @@ fn hfi_hands_back_and_reverses_through_zero() {
 /// The spread carrier (`hfi_spread` 2: random frame polarity and length)
 /// tracks as the fixed one does: the same start reaches its speed.
 #[test]
+#[cfg_attr(
+    feature = "hfi-shadow",
+    ignore = "a hfi-shadow build starts sensorless on I-f, HFI only shadowing"
+)]
 fn hfi_starts_with_a_spread_carrier() {
     let mut motor = PmsmParams::small_bldc();
     motor.lq = 1.25 * motor.ld;
@@ -1099,6 +1151,10 @@ fn hfi_starts_with_a_spread_carrier() {
 /// read and about half go backwards first (session 41 found the old sim
 /// passing on a one-sample "polarity test" that happened to land right).
 #[test]
+#[cfg_attr(
+    feature = "hfi-shadow",
+    ignore = "a hfi-shadow build starts sensorless on I-f, HFI only shadowing"
+)]
 fn hfi_polarity_reads_saturation_from_any_angle() {
     let mut wrong = Vec::new();
     for k in 0..8 {

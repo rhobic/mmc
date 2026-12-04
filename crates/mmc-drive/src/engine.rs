@@ -1092,6 +1092,7 @@ impl Engine {
                 // lock and no pulses. Hysteresis against the handover.
                 if seq_out.phase == Phase::Closed
                     && p(param::HFI_V) > 0.0
+                    && !cfg!(feature = "hfi-shadow")
                     && !self.fixq_active()
                     && seq_out.omega.abs() < HFI_HANDBACK * p(param::SL_HANDOFF)
                     && self.omega_ref_cur.abs() < HFI_HANDBACK * p(param::SL_HANDOFF)
@@ -1169,7 +1170,10 @@ impl Engine {
             // saliency, the carrier riding on whatever the mode applied. In
             // the hall modes this is a shadow, scored at hall edges.
             let hfi_mode = (cfg!(feature = "hfi-shadow")
-                && matches!(self.mode, mode::HALL_FOC | mode::HALL_POS))
+                && matches!(
+                    self.mode,
+                    mode::HALL_FOC | mode::HALL_POS | mode::SENSORLESS
+                ))
                 || (self.mode == mode::SENSORLESS && self.hfi_start.is_some());
             if let Some(tr) = self.hfi.as_mut().filter(|_| hfi_mode) {
                 let (th, w) = tr.update(i_ab, dt);
@@ -1342,9 +1346,16 @@ impl Engine {
                     self.hfi_edge_err = 0.5 * wrap_angle(2.0 * (th - href));
                 }
             }
-            theta_est = th;
-            omega_est = w;
-            theta_err = self.hfi_edge_err;
+            if self.mode == mode::SENSORLESS && self.hfi_start.is_none() {
+                // Shadowing the flux observer (`hfi-shadow` builds): the
+                // observer keeps theta_est/omega_est and drives; theta_err is
+                // the tracker's axis less the observer's, mod π, every tick.
+                theta_err = 0.5 * wrap_angle(2.0 * (th - theta_est));
+            } else {
+                theta_est = th;
+                omega_est = w;
+                theta_err = self.hfi_edge_err;
+            }
         }
         self.hall_state_prev = hall_state;
         put(
@@ -1833,7 +1844,12 @@ impl Engine {
         self.ff_theta = None;
         // HFI: a shadow in the hall modes; in sensorless, the start from
         // standstill unless a flying start already caught the rotor.
-        let sl_hfi = mode == mode::SENSORLESS
+        // A `hfi-shadow` build starts sensorless on I-f and the flux observer
+        // as without HFI, the tracker shadowing it (scored every tick against
+        // the observer's angle), so HFI's frame error can be measured where
+        // the observer is trusted.
+        let sl_hfi = !cfg!(feature = "hfi-shadow")
+            && mode == mode::SENSORLESS
             && self
                 .seq
                 .as_ref()
@@ -1843,8 +1859,8 @@ impl Engine {
         // default it otherwise ran in every hall FOC drive, ~1 160 cycles a
         // tick on the F302, and with the estimator and cogging built in it
         // overran the interrupt (session 43).
-        let shadow =
-            cfg!(feature = "hfi-shadow") && matches!(mode, mode::HALL_FOC | mode::HALL_POS);
+        let shadow = cfg!(feature = "hfi-shadow")
+            && matches!(mode, mode::HALL_FOC | mode::HALL_POS | mode::SENSORLESS);
         let hfi_on = p(param::HFI_V) > 0.0 && (shadow || sl_hfi);
         self.hfi = hfi_on.then(|| {
             HfiTracker::new(

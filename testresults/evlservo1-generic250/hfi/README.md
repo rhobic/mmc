@@ -42,7 +42,18 @@ stall-tripped.
 | nx± | ξ −0.12 (tracker sign flipped, fw change since reverted) | tracker unlocked, faults |
 
 The flux observer needs 1.41 A at 25 rad/s el (`../lowspeed_h25_w25.csv`), so at
-2.4 A the HFI frame is still ~55° off: `hfi_xsat` 1.05 is a fit, not the
-measured 0.45–0.5 rad/A, and the frame error is not understood. Next: measure
-the HFI angle against a trusted one — the flux observer above ~50 rad/s el (HFI
-shadowing the observer, needs firmware) or the hub's halls — across i_q.
+2.4 A the HFI frame is still ~55° off.
+
+**Correction:** `theta_est` in these HFI runs is the raw tracker angle (the
+drive adds `hfi_xsat`·i_q only internally), so the "−0.45…−0.5 rad/A" above
+was read with `hfi_xsat` subtracted twice; at standstill the raw drift is
+still about −0.5 rad/A (`start11_1`). Measured against the flux observer
+(`../hfi-shadow/`) the running frame error is only **−0.12 rad/A**.
+
+| Set | Settings | Result |
+|---|---|---|
+| start9 (`hfi9.json`) | as start7, `hfi_xsat` 0.12 | 3/6 hold 32 rad/s el on **1.5–1.9 A**; 2 stop after overshooting into the observer handover (sl_handoff 50); 1 polarity wrong |
+| start10 (`hfi10.json`) | + sl_handoff 200 (stay on HFI) | 1/6; one wrong-polarity start ran away backwards to −271 rad/s el and tripped OC |
+| start11 | fw 5 trial: motion check of the polarity | 7/8 ran away backwards (the check was fooled by the standstill drift); removed |
+
+Note: state 2 is overcurrent, state 8 the stall/lock-up trip.
