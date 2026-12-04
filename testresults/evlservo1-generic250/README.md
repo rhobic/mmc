@@ -27,7 +27,8 @@ the motor of `../winch-hub`. Session log: `docs/PROGRESS.md` sessions 51–52.
 |---|---|---|
 | R, L per phase | 0.096 Ω, 31 µH | `profile.json` (R/L probe at 0.3/0.6 V) |
 | ψ | 15.3 mWb | `handspin_bemf.json` (Rigol U−V, stage off) |
-| Pole pairs | 10 assumed | not confirmed; a speed-spectrum sideband hints at 12 |
+| Pole pairs | 10 | camera on the shell (`cam/README.md`): gear ratio 4.43:1 at p = 10; p = 12 would need 3.69:1 |
+| Gear ratio | 4.43:1 measured (nameplate 4.5) | `cam/`: shell 40.7 rpm at 30 Hz el, 54.2 rpm at 40 Hz el |
 | J at the motor | ≈ 6.5×10⁻³ kg·m² | `jf2_*.csv` (same forward and reverse: motor + gearbox) |
 | Drag | i_q = 1.35 A + 2.3 mA per rad/s el | `jf2_*.csv` |
 | Break-away | ≈ 3 A i_q in I-f | `if_*.csv` |
