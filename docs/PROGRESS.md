@@ -60,9 +60,15 @@ buffer). New `DeviceKind::BoardG431` (wire 5) and a CI job.
     still peaked at 5.06 A, right at the 5 A trip: on this motor use ≤ 0.3 V.
   - I-f at 2 Hz el first ran at 0.8 A (the default `iq_limit` caps it);
     with `iq_limit` 2 A, I-f at 3 Hz el held i_q 1.99 A, i_d ≈ 0, peak phase
-    2.6 A, no trip. v_q 0.40 V against R·i = 0.19 V leaves ~0.21 V of back-EMF
-    at 18.8 rad/s el → ψ ≈ 11 mWb (the winch model's kv implies ~14), so the
-    rotor followed the field.
+    2.6 A, no trip; the three phase currents are balanced (RMS 1.43 / 1.41 /
+    1.42 A), so all phases are connected and the field rotates. **The motor
+    only twitched lightly (user, by eye); it did not spin.** The excess v_q
+    (0.40 V against R·i = 0.19 V) is not back-EMF: 800 ns of uncompensated
+    dead time costs ~0.37 V along the current at 11.7 V, which reads the same
+    way. Reverse (−3 Hz el, `--hz=-3`) gives the same electrical picture.
+    Open: why the rotor does not follow — the hub's freewheel clutch/gearbox
+    load, too little torque at 2 A, or the shell held; needs the user's
+    observation per direction and, ideally, the halls.
   - **Halls read 0b111 throughout:** not connected, or the ST26C32 receiver
     still in differential mode (SB2–SB7, R87–R89) for single-ended hub halls.
 - Not covered by the drive yet: the encoder (counted, no drive mode: MS7),
