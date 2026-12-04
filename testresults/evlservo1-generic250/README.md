@@ -32,7 +32,7 @@ the motor of `../winch-hub`. Session log: `docs/PROGRESS.md` sessions 51–52.
 | Drag | i_q = 1.35 A + 2.3 mA per rad/s el | `jf2_*.csv` |
 | Break-away | ≈ 3 A i_q in I-f | `if_*.csv` |
 
-Working drive settings (persisted on the board, fw 2): `tuned_v1.json`
-(iq_limit 3 A, omega_accel 120, sl_handoff 150, cur_bw 2500, speed kp 0.071 /
+Working drive settings (persisted on the board, fw 2): `tuned_v2.json`
+(iq_limit 3 A, omega_accel 120, sl_handoff 50, v_dead 0, cur_bw 2500, speed kp 0.071 /
 ki 0.44). The panel opens with the drive-direction preset at
 `http://127.0.0.1:8484/?mode=sl&amp=3&hz=30` (positive = wind-in on the new wiring).
