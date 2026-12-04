@@ -9,8 +9,11 @@ the motor of `../winch-hub`. Session log: `docs/PROGRESS.md` sessions 51–52.
   out of the motor.** In the other direction the freewheel overruns: the motor
   spins but puts no force on the shell. Clockwise from the wire side is the
   only wind-in direction. Measured by the user at the bench, 2026-12-04.
-- **Phase wiring: blue = U, yellow = V, green = W.** With that mapping the
-  clockwise drive is a **negative** speed command. Swapping any two phase wires
+- **Phase wiring: blue = U, green = V, yellow = W** (rewired 2026-12-04 so
+  positive is wind-in). With that mapping the clockwise drive is a
+  **positive** speed command. The captures in this folder were all taken on
+  the first wiring (blue U, yellow V, green W), where wind-in was negative:
+  their `jf2_rev_*` runs are the drive direction. Swapping any two phase wires
   flips the sign, so after any rewiring check the sign again with a low-current
   run before rope goes on.
 - The cable exits on the side opposite the brake disc, so clockwise from the
@@ -32,4 +35,4 @@ the motor of `../winch-hub`. Session log: `docs/PROGRESS.md` sessions 51–52.
 Working drive settings (persisted on the board, fw 2): `tuned_v1.json`
 (iq_limit 3 A, omega_accel 120, sl_handoff 150, cur_bw 2500, speed kp 0.071 /
 ki 0.44). The panel opens with the drive-direction preset at
-`http://127.0.0.1:8484/?mode=sl&amp=3&hz=-30`.
+`http://127.0.0.1:8484/?mode=sl&amp=3&hz=30` (positive = wind-in on the new wiring).
