@@ -1,0 +1,32 @@
+# generic250 hub motor (winch-hub) on bench 3 (EVLSERVO1)
+
+LY-36V250W 36 V 250 W geared front hub, 4.5:1 with a freewheel clutch. It is
+the motor of `../winch-hub`. Session log: `docs/PROGRESS.md` sessions 51–52.
+
+## ⚠ Drive direction (critical for the winch)
+
+- **The motor drives the shell CLOCKWISE, looking at the side the wires come
+  out of the motor.** In the other direction the freewheel overruns: the motor
+  spins but puts no force on the shell. Clockwise from the wire side is the
+  only wind-in direction. Measured by the user at the bench, 2026-12-04.
+- With the phase wires as connected on 2026-12-04, that is a **negative** speed
+  command. The wire-to-U/V/W mapping was not written down. Swapping any two
+  phase wires flips the sign, so after any rewiring check the sign again with a
+  low-current run before rope goes on.
+- The same note is in `../winch-hub/docs/STATUS.md` and its `CLAUDE.md`.
+
+## Measured
+
+| Quantity | Value | Source |
+|---|---|---|
+| R, L per phase | 0.096 Ω, 31 µH | `profile.json` (R/L probe at 0.3/0.6 V) |
+| ψ | 15.3 mWb | `handspin_bemf.json` (Rigol U−V, stage off) |
+| Pole pairs | 10 assumed | not confirmed; a speed-spectrum sideband hints at 12 |
+| J at the motor | ≈ 6.5×10⁻³ kg·m² | `jf2_*.csv` (same forward and reverse: motor + gearbox) |
+| Drag | i_q = 1.35 A + 2.3 mA per rad/s el | `jf2_*.csv` |
+| Break-away | ≈ 3 A i_q in I-f | `if_*.csv` |
+
+Working drive settings (persisted on the board, fw 2): `tuned_v1.json`
+(iq_limit 3 A, omega_accel 120, sl_handoff 150, cur_bw 2500, speed kp 0.071 /
+ki 0.44). The panel opens with the drive-direction preset at
+`http://127.0.0.1:8484/?mode=sl&amp=3&hz=-30`.

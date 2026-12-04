@@ -35,7 +35,10 @@ motor: bring-up report").
   same J and friction** (`jf2_rev_*`) — the freewheel clutch does not show
   in the drive's load in either direction. **The user confirmed at the bench:
   negative speed drives the hub (force at the shell); forward only
-  freewheels it.** So the measured J and drag are the motor and gearbox
+  freewheels it. The drive direction is CLOCKWISE looking at the side the
+  wires come out of the motor** (critical for the winch; recorded in
+  `../winch-hub/docs/STATUS.md`). The sign holds for the phase wiring as
+  connected on 2026-12-04, whose wire-to-U/V/W mapping was not written down. So the measured J and drag are the motor and gearbox
   themselves; the bare, unloaded shell adds too little to see. The drive
   direction for the winch is negative.
 - **Speed PI** from `tools/profile.py`'s rule at bw 25 rad/s el: kp 0.071,
