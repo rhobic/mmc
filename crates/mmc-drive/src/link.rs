@@ -81,10 +81,9 @@ pub async fn rx_loop<const N: usize>(
         let Ok(n) = rx.read(&mut buf).await else {
             continue;
         };
-        sh.host_activity();
         for &b in &buf[..n] {
-            if let Some(Ok(msg)) = deframer.push(b) {
-                let _ = replies.try_send(sh.handle(&msg, store));
+            if let Some(reply) = sh.receive(&mut deframer, b, store) {
+                let _ = replies.try_send(reply);
             }
         }
     }

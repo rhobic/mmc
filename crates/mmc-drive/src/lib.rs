@@ -31,8 +31,8 @@ use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 use mmc_core::probe;
 use mmc_hal::BoardSpec;
 use mmc_proto::{
-    channel, param, test, BoardTraits, BurstChunk, DeviceInfo, DeviceKind, DriveMode, Message,
-    TelemetryFrame,
+    channel, param, test, BoardTraits, BurstChunk, Deframer, DeviceInfo, DeviceKind, DriveMode,
+    FrameError, Message, TelemetryFrame,
 };
 
 pub use engine::Engine;
@@ -272,6 +272,12 @@ pub struct Shared<const N: usize> {
 
 impl<const N: usize> Shared<N> {
     pub const fn new(cfg: DriveConfig, burst: &'static BurstBuffer<N>) -> Self {
+        // ReadBurst carries offset and total as u16 on the wire; a bigger
+        // buffer would wrap them silently. Fails the build for a `static`.
+        assert!(
+            N <= u16::MAX as usize,
+            "burst buffer exceeds the wire's u16 offsets"
+        );
         let mut params = [const { AtomicU32::new(0) }; param::COUNT];
         let mut i = 0;
         while i < param::COUNT {
@@ -349,7 +355,32 @@ impl<const N: usize> Shared<N> {
         }
     }
 
-    /// The host link saw traffic: holds off the deadman.
+    /// Feed one received byte through `deframer`; returns the reply when it
+    /// completes a command. Only a frame that passes its CRC counts as the
+    /// host for the deadman: line noise — a floating RX after a cable pull, a
+    /// host at the wrong baud — must not hold off the stop with the bridge
+    /// live.
+    pub fn receive(
+        &self,
+        deframer: &mut Deframer,
+        byte: u8,
+        store: &mut impl ParamStore,
+    ) -> Option<Message> {
+        match deframer.push(byte)? {
+            Ok(msg) => {
+                self.host_activity();
+                Some(self.handle(&msg, store))
+            }
+            // CRC-valid but not understood (a newer host): still a host.
+            Err(FrameError::UnknownType(_) | FrameError::Malformed) => {
+                self.host_activity();
+                None
+            }
+            Err(_) => None,
+        }
+    }
+
+    /// The host link saw a valid frame: holds off the deadman.
     pub fn host_activity(&self) {
         self.last_rx_tick.store(
             self.control_ticks.load(Ordering::Relaxed),

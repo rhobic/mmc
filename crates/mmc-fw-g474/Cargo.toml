@@ -24,7 +24,7 @@ fixq = ["mmc-drive/fixq"]
 
 [dependencies]
 mmc-core = { path = "../mmc-core" }
-mmc-drive = { path = "../mmc-drive", default-features = false }
+mmc-drive = { path = "../mmc-drive", default-features = false, features = ["link"] }
 mmc-hal = { path = "../mmc-hal" }
 mmc-proto = { path = "../mmc-proto" }
 

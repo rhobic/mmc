@@ -341,6 +341,7 @@ fn reports_its_board_traits() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "telemetry"), ignore = "needs feature telemetry")]
 fn if_drive_tracks_current_and_spins() {
     for hz in RATES {
         let mut rig = Rig::new(hz);
@@ -362,6 +363,7 @@ fn if_drive_tracks_current_and_spins() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "telemetry"), ignore = "needs feature telemetry")]
 fn sensorless_closes_the_loop_on_the_observer() {
     for hz in RATES {
         let mut rig = Rig::new(hz);
@@ -394,7 +396,46 @@ fn deadman_stops_a_silent_host() {
     }
 }
 
+/// Only a CRC-valid frame is the host: line noise (a floating RX after a
+/// cable pull) must not hold the deadman off, while pings through the same
+/// receive path must.
 #[test]
+fn line_noise_does_not_feed_the_deadman() {
+    let mut rig = Rig::new(10_000);
+    rig.send(&Message::SetDrive(DriveMode::IfCurrent {
+        amps: 0.3,
+        omega_e: 50.0,
+    }));
+    let mut deframer = mmc_proto::Deframer::new();
+    let mut ping = [0u8; mmc_proto::MAX_FRAME];
+    let ping_len = mmc_proto::encode(&Message::Ping { nonce: 1 }, &mut ping).unwrap();
+    let mut lcg = 0x1234_5678u32;
+    let feed = |rig: &mut Rig, deframer: &mut mmc_proto::Deframer, bytes: &[u8]| {
+        for &b in bytes {
+            let _ = rig.sh.receive(deframer, b, &mut rig.store);
+        }
+    };
+    // 1.5 s of valid pings every 100 ms: still running.
+    for _ in 0..15 {
+        feed(&mut rig, &mut deframer, &ping[..ping_len]);
+        rig.run_with(0.1, true);
+    }
+    assert_eq!(rig.sh.state(), ST_RUN, "pings feed the deadman");
+    // Then 2.5 s of noise, zeros (delimiters) included.
+    for _ in 0..25 {
+        let noise: [u8; 64] = core::array::from_fn(|_| {
+            lcg = lcg.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (lcg >> 24) as u8
+        });
+        feed(&mut rig, &mut deframer, &noise);
+        rig.run_with(0.1, true);
+    }
+    assert_eq!(rig.sh.state(), ST_OFF, "noise did not hold the deadman off");
+    assert_eq!(rig.board.enables, 0, "stage off");
+}
+
+#[test]
+#[cfg_attr(not(feature = "burst"), ignore = "needs feature burst")]
 fn rl_probe_records_a_settled_resistance() {
     // The probe's plateau half-period is a fixed 32 ticks, so it assumes
     // τ = L/R well under that: a short-τ motor (0.2 ms) here.
@@ -469,6 +510,7 @@ fn params_persist_and_restore() {
 /// The 32-bit period arithmetic equals the 64-bit definition across the
 /// whole divider range, including rates that do not divide a second.
 #[test]
+#[cfg_attr(not(feature = "telemetry"), ignore = "needs feature telemetry")]
 fn telemetry_period_is_exact() {
     let motor = PmsmParams::small_bldc();
     for hz in [10_000, 20_000, 16_000, 7_000, 23_456, 65_536] {
@@ -511,6 +553,7 @@ fn a_small_burst_buffer_refuses_the_saliency_sweep() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "telemetry"), ignore = "needs feature telemetry")]
 fn hall_foc_closes_the_speed_loop_from_rest_both_ways() {
     for hz in RATES {
         for target in [300.0f32, -300.0] {
@@ -769,6 +812,7 @@ fn hall_position_tracks_a_slow_move() {
 /// at the door rather than reach a control loop (review follow-up, origin
 /// `5bc16cd`).
 #[test]
+#[cfg_attr(not(feature = "telemetry"), ignore = "needs feature telemetry")]
 fn non_finite_commands_are_refused() {
     let mut rig = Rig::new(RATES[0]);
     rig.run(0.5); // past the zero-current calibration
@@ -1005,6 +1049,7 @@ fn hfi_starts_a_salient_motor_from_standstill() {
     feature = "fixq",
     ignore = "the integer HFI path has no observer handover"
 )]
+#[cfg_attr(not(feature = "telemetry"), ignore = "needs feature telemetry")]
 fn hfi_hands_back_and_reverses_through_zero() {
     let mut motor = PmsmParams::small_bldc();
     motor.lq = 1.25 * motor.ld;

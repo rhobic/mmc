@@ -1072,6 +1072,42 @@ mod tests {
         assert_eq!(*seen.last().unwrap(), Ok(msg));
     }
 
+    /// The deframer runs on raw serial bytes in firmware: no input may panic
+    /// it, and it must still resync onto a clean frame afterwards. Random
+    /// bytes, with zeros made common so short garbage frames reach the
+    /// parser, plus valid frames with single bytes flipped.
+    #[test]
+    fn arbitrary_bytes_never_panic_and_resync() {
+        let mut lcg = 0xDEAD_BEEFu32;
+        let mut next = || {
+            lcg = lcg.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (lcg >> 24) as u8
+        };
+        let good = Message::SetParam { id: 3, value: 1.5 };
+        let mut wire = [0u8; crate::MAX_FRAME];
+        let n = encode(&good, &mut wire).unwrap();
+        let mut d = Deframer::new();
+        for round in 0..2000 {
+            for _ in 0..(next() as usize * 4) {
+                let b = next();
+                let _ = d.push(if b < 24 { 0 } else { b });
+            }
+            let mut flipped = wire;
+            let at = next() as usize % (n - 1);
+            flipped[at] ^= 1 << (next() % 8);
+            for &b in &flipped[..n] {
+                let _ = d.push(b);
+            }
+            let mut got = None;
+            for &b in [0u8].iter().chain(&wire[..n]) {
+                if let Some(r) = d.push(b) {
+                    got = Some(r);
+                }
+            }
+            assert_eq!(got, Some(Ok(good)), "round {round}: no resync");
+        }
+    }
+
     #[test]
     fn telemetry_frame_validates_mask() {
         assert!(TelemetryFrame::new(0, 0b11, &[1.0]).is_none());

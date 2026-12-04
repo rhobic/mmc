@@ -41,19 +41,15 @@
 use core::cell::UnsafeCell;
 
 use embassy_executor::Spawner;
-use embassy_futures::select::{select, Either};
 use embassy_stm32::flash::{Blocking, Flash};
 use embassy_stm32::mode::Async;
 use embassy_stm32::pac::{self, ADC1, ADC2, GPIOA, GPIOB, GPIOC, RCC, TIM1};
-use embassy_stm32::usart::{self, Uart, UartRx, UartTx};
+use embassy_stm32::usart::{self, RingBufferedUartRx, Uart, UartTx};
 use embassy_stm32::{bind_interrupts, peripherals};
-use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
-use embassy_sync::channel::Channel;
-use embassy_time::{Duration, Ticker};
 
-use mmc_drive::{nvparam, BurstBuffer, DriveConfig, Engine, ParamStore, Shared};
+use mmc_drive::{link, nvparam, BurstBuffer, DriveConfig, Engine, ParamStore, Shared};
 use mmc_hal::{BoardSpec, MotorBoard, Sample};
-use mmc_proto::{encode, param, Deframer, DeviceKind, Message};
+use mmc_proto::{param, DeviceKind};
 
 bind_interrupts!(struct Irqs {
     LPUART1 => usart::InterruptHandler<peripherals::LPUART1>;
@@ -319,7 +315,7 @@ unsafe impl Sync for IsrCell {}
 /// The drive engine plus the PWM-period phase counter (see [`PWM_DIV`]).
 static ISR: IsrCell = IsrCell(UnsafeCell::new((Engine::new(), 0)));
 
-static RESPONSES: Channel<CriticalSectionRawMutex, Message, 8> = Channel::new();
+static REPLIES: link::Replies = link::Replies::new();
 
 // ------------------------------------------------------------------- tasks
 
@@ -359,6 +355,10 @@ async fn main(spawner: Spawner) {
     let uart = Uart::new(p.LPUART1, p.PA3, p.PA2, p.DMA1_CH1, p.DMA1_CH2, Irqs, cfg)
         .expect("LPUART1 config");
     let (tx, rx) = uart.split();
+    // Circular DMA: a plain read re-armed per call drops whatever arrives
+    // while a frame is being handled (the F302's lost ping, session 30).
+    let rx_ring = cortex_m::singleton!(: [u8; 256] = [0; 256]).unwrap();
+    let rx = rx.into_ring_buffered(rx_ring);
 
     init_motor_peripherals();
     // The control tick feeds the watchdog from here on; it keeps counting
@@ -609,52 +609,23 @@ fn init_motor_peripherals() {
     }
 }
 
-/// Deframe + handle host commands; replies go through the TX task. Owns the
-/// parameter flash so persistence requests can erase/program it.
+/// The host link: `mmc_drive::link`'s loops on this board's LPUART halves,
+/// CPU time booked to `Shared::link_cycles`.
 #[embassy_executor::task]
-async fn rx_task(mut rx: UartRx<'static, Async>, mut store: FlashStore) {
-    let mut deframer = Deframer::new();
-    let mut buf = [0u8; 128];
-    loop {
-        let Ok(n) = rx.read_until_idle(&mut buf).await else {
-            continue;
-        };
-        SHARED.host_activity();
-        for &b in &buf[..n] {
-            if let Some(Ok(msg)) = deframer.push(b) {
-                let _ = RESPONSES.try_send(SHARED.handle(&msg, &mut store));
-            }
-        }
-    }
+async fn rx_task(rx: RingBufferedUartRx<'static>, mut store: FlashStore) {
+    let link = link::rx_loop(&SHARED, &REPLIES, rx, &mut store);
+    link::Metered::new(&SHARED, cortex_m::peripheral::DWT::cycle_count, link).await
 }
 
-/// Responses + decimated telemetry snapshots.
 #[embassy_executor::task]
-async fn tx_task(mut tx: UartTx<'static, Async>) {
-    let mut period = SHARED.telemetry_period_us();
-    let mut ticker = Ticker::every(Duration::from_micros(period));
-    loop {
-        match select(RESPONSES.receive(), ticker.next()).await {
-            Either::First(reply) => send(&mut tx, &reply).await,
-            Either::Second(()) => {
-                let p = SHARED.telemetry_period_us();
-                if p != period {
-                    period = p;
-                    ticker = Ticker::every(Duration::from_micros(period));
-                }
-                if let Some(frame) = SHARED.telemetry() {
-                    send(&mut tx, &frame).await;
-                }
-            }
-        }
-    }
-}
-
-async fn send(tx: &mut UartTx<'static, Async>, msg: &Message) {
-    let mut buf = [0u8; mmc_proto::MAX_FRAME];
-    if let Some(n) = encode(msg, &mut buf) {
-        let _ = tx.write(&buf[..n]).await;
-    }
+async fn tx_task(tx: UartTx<'static, Async>) {
+    let link = link::tx_loop(
+        &SHARED,
+        &REPLIES,
+        tx,
+        cortex_m::peripheral::DWT::cycle_count,
+    );
+    link::Metered::new(&SHARED, cortex_m::peripheral::DWT::cycle_count, link).await
 }
 
 // ------------------------------------------------------------ safe state
