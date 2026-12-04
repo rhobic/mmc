@@ -212,7 +212,11 @@ pub mod param {
     /// load; `hfi_v` is then the quiet amplitude used only while running
     /// steady and slow. 0 (or ≤ `hfi_v`): a constant `hfi_v`.
     pub const HFI_V_HI: u8 = 59;
-    pub const COUNT: usize = 60;
+    /// HFI start polarity pulse current [A] along ±d; 0 = the drive's
+    /// built-in 0.6 A. Capped at half the board's trip. Negative: the same
+    /// current, with the polarity decision inverted (bench diagnostic).
+    pub const HFI_POL_A: u8 = 60;
+    pub const COUNT: usize = 61;
     pub const NAMES: [&str; COUNT] = [
         "r",
         "l",
@@ -274,6 +278,7 @@ pub mod param {
         "hfi_spread",
         "hfi_id",
         "hfi_v_hi",
+        "hfi_pol_a",
     ];
 }
 

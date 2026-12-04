@@ -1,0 +1,17 @@
+{
+  "command": "mmc-host capture --serial COM5 --baud 1000000 --divider 20 --duration 20",
+  "description": "Ad-hoc telemetry capture.",
+  "notes": [
+    "Captured live from mmc-g431 (BoardG431) over mmc-proto; 15272 frames."
+  ],
+  "order": 100,
+  "params": {
+    "divider": 20,
+    "drive": "Sensorless { amps: 3.0, omega_e: 31.415928 }",
+    "drive_step": null,
+    "duration_s": 20.0,
+    "iq_A": null
+  },
+  "title": "hfi start2 5 Hz el soft gains",
+  "unix_time": 1796406982
+}

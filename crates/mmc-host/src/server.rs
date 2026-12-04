@@ -648,6 +648,7 @@ fn default_params(cfg: &ServeCfg) -> [f32; param::COUNT] {
         0.0,   // hfi_spread
         0.5,   // hfi_id
         0.0,   // hfi_v_hi
+        0.0,   // hfi_pol_a (0 = built-in 0.6 A)
     ]
 }
 

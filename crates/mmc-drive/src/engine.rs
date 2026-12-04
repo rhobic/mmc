@@ -81,6 +81,15 @@ const HFI_LOCK_S: f32 = 0.3;
 const HFI_LOCK_RAMP_S: f32 = 0.15;
 
 const HFI_POL_A: f32 = 0.6;
+
+/// The polarity pulse current: `|hfi_pol_a|` when set, else [`HFI_POL_A`];
+/// never above half the trip. A motor with a strong magnet saturates less
+/// per amp (the generic250 hub: ~2-4 % contrast), so it may need more. A
+/// negative `hfi_pol_a` also inverts the decision (bench diagnostic: a
+/// motor whose −d pulse answers the stronger along the magnet's north).
+fn hfi_pol_a(set: f32, i_trip: f32) -> f32 {
+    (if set != 0.0 { set.abs() } else { HFI_POL_A }).min(0.5 * i_trip)
+}
 /// HFI lock-up: q current at 90 % of its limit with the tracker below half
 /// the reference (at least [`FRIC_OMEGA`]) for this long, net of the ticks it
 /// was not (tracker noise at a few rad/s must not reset it), trips a stall. Cross-saturation
@@ -900,7 +909,7 @@ impl Engine {
                 let w = tr.omega();
                 let st = self.hfi_start.as_mut().unwrap();
                 st.ticks += 1;
-                let pol_a = HFI_POL_A.min(0.5 * spec.i_trip);
+                let pol_a = hfi_pol_a(p(param::HFI_POL_A), spec.i_trip);
                 let mut iq_cmd = 0.0;
                 let id_cmd = match st.phase {
                     HfiPhase::Lock => {
@@ -936,7 +945,7 @@ impl Engine {
                                 // south if −d answered the stronger.
                                 let pos = st.acc[0] / st.n[0].max(1) as f32;
                                 let neg = st.acc[1] / st.n[1].max(1) as f32;
-                                if neg > pos {
+                                if (neg > pos) != (p(param::HFI_POL_A) < 0.0) {
                                     self.hfi.as_mut().unwrap().flip();
                                 }
                                 st.phase = HfiPhase::Run;
@@ -1899,7 +1908,7 @@ impl Engine {
                     hfi_xsat: p(param::HFI_XSAT),
                     hfi_spread: p(param::HFI_SPREAD) as u8,
                     id_inject: p(param::HFI_ID),
-                    pol_a: HFI_POL_A.min(0.5 * spec.i_trip),
+                    pol_a: hfi_pol_a(p(param::HFI_POL_A), spec.i_trip),
                     pol_s: p(param::HFI_POL_S),
                     pol_n: p(param::HFI_POL_N) as u32,
                     lock_s: HFI_LOCK_S,

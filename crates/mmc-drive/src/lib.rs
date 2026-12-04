@@ -169,6 +169,7 @@ impl DriveConfig {
             param::HFI_SPREAD => (0.0, 2.0),
             param::HFI_ID => (0.0, 0.5 * self.spec.i_trip),
             param::HFI_V_HI => (0.0, V_AMP_MAX),
+            param::HFI_POL_A => (-0.5 * self.spec.i_trip, 0.5 * self.spec.i_trip),
             // A sector between 30° and 90°: anything outside is a broken
             // sensor or a bad fit, not a placement tolerance.
             id if (param::HALL_W0..param::HALL_W0 + 6).contains(&id) => {
