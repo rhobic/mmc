@@ -1109,6 +1109,74 @@ fn hfi_hands_back_and_reverses_through_zero() {
     assert!((w + 600.0).abs() < 60.0, "reverse ended at {w:.0}");
 }
 
+/// `hfi_pol_n` 0 on a motor whose polarity the pulses cannot read
+/// (`ld_sat` 0): the start is I-f and the observer, and HFI takes the low
+/// speeds only through the hand-back, the polarity the observer's. It holds
+/// a slow speed and carries the rotor through zero the other way.
+#[test]
+#[cfg_attr(
+    feature = "fixq",
+    ignore = "the integer HFI path has no observer handover"
+)]
+fn hfi_low_speed_by_hand_back_without_a_polarity_read() {
+    let mut motor = PmsmParams::small_bldc();
+    motor.lq = 1.25 * motor.ld;
+    let mut rig = Rig::build(10_000, motor, false);
+    rig.board.motor.ld_sat = 0.0;
+    for (id, v) in [
+        (param::HFI_V, 1.0),
+        (param::HFI_XI, 0.11),
+        (param::HFI_BW, 150.0),
+        (param::HFI_ID, 0.3),
+        (param::HFI_POL_N, 0.0),
+        (param::SL_HANDOFF, 350.0),
+        (param::OMEGA_ACCEL, 600.0),
+    ] {
+        assert!(matches!(
+            rig.send(&Message::SetParam { id, value: v }),
+            Message::Ack { .. }
+        ));
+    }
+    let mut seen_hfi_start = false;
+    rig.send(&Message::SetDrive(DriveMode::Sensorless {
+        amps: 0.5,
+        omega_e: 600.0,
+    }));
+    for _ in 0..25 {
+        rig.run(0.1);
+        // An HFI start would hold the speed loop off for the lock and pulses
+        // at rest; I-f has the rotor turning within a few tenths.
+        seen_hfi_start |= rig.board.motor.omega_e().abs() < 1.0 && rig.telem(channel::I_D) > 0.2;
+    }
+    assert_eq!(
+        rig.telem(channel::STATE) as u8,
+        mmc_drive::ST_RUN,
+        "not on the observer"
+    );
+    let mut speeds = Vec::new();
+    for target in [30.0f32, -30.0] {
+        rig.send(&Message::SetDrive(DriveMode::Sensorless {
+            amps: 0.5,
+            omega_e: target,
+        }));
+        for _ in 0..30 {
+            rig.run(0.1);
+            assert!(rig.sh.state() != mmc_drive::ST_STALL, "stall-tripped");
+            assert!(rig.sh.state() != mmc_drive::ST_FAULT_OC, "tripped");
+        }
+        let w = rig.board.motor.omega_e();
+        speeds.push(w);
+        assert_eq!(
+            rig.telem(channel::STATE) as u8,
+            mmc_drive::ST_SL_RAMP,
+            "not on HFI at {target}"
+        );
+        assert!((w - target).abs() < 10.0, "at {target}: {w:.1} rad/s el");
+    }
+    println!("hand-back low speed: {speeds:?}");
+    assert!(!seen_hfi_start, "started on HFI, not I-f");
+}
+
 /// The spread carrier (`hfi_spread` 2: random frame polarity and length)
 /// tracks as the fixed one does: the same start reaches its speed.
 #[test]

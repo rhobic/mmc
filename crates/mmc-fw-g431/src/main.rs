@@ -189,7 +189,7 @@ static SHARED: Shared<BURST> = Shared::new(
     DriveConfig {
         spec: SPEC,
         kind: DeviceKind::BoardG431,
-        fw_version: 4,
+        fw_version: 5,
         name: "mmc-g431",
         defaults: DEFAULTS,
     },

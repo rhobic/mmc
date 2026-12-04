@@ -1848,7 +1848,11 @@ impl Engine {
         // as without HFI, the tracker shadowing it (scored every tick against
         // the observer's angle), so HFI's frame error can be measured where
         // the observer is trusted.
+        // `hfi_pol_n` 0: no HFI start (a motor whose polarity the pulses
+        // cannot read): sensorless starts on I-f and the observer, which
+        // know the polarity, and HFI comes in only through the hand-back.
         let sl_hfi = !cfg!(feature = "hfi-shadow")
+            && p(param::HFI_POL_N) >= 1.0
             && mode == mode::SENSORLESS
             && self
                 .seq

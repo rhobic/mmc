@@ -165,7 +165,7 @@ impl DriveConfig {
             param::HFI_KP => (0.0, 0.1),
             param::HFI_KI => (0.0, 10.0),
             param::HFI_POL_S => (0.002, 0.05),
-            param::HFI_POL_N => (1.0, 20.0),
+            param::HFI_POL_N => (0.0, 20.0),
             param::HFI_SPREAD => (0.0, 2.0),
             param::HFI_ID => (0.0, 0.5 * self.spec.i_trip),
             param::HFI_V_HI => (0.0, V_AMP_MAX),

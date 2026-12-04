@@ -196,7 +196,9 @@ pub mod param {
     pub const HFI_KP: u8 = 53;
     pub const HFI_KI: u8 = 54;
     /// HFI start polarity pulse length [s] (first half unrecorded) and
-    /// number of +d/−d pulse pairs.
+    /// number of +d/−d pulse pairs. 0 pairs: no HFI start — sensorless
+    /// starts on I-f and the observer, and HFI takes over only through the
+    /// hand-back below `sl_handoff`, its polarity known from the observer.
     pub const HFI_POL_S: u8 = 55;
     pub const HFI_POL_N: u8 = 56;
     /// HFI carrier spreading against its whine: 0 a fixed `++−−` tone at a

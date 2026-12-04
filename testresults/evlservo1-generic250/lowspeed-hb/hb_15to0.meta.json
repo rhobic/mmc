@@ -1,0 +1,17 @@
+{
+  "command": "mmc-host capture --serial COM5 --baud 1000000 --divider 20 --duration 16",
+  "description": "Ad-hoc telemetry capture.",
+  "notes": [
+    "Captured live from mmc-g431 (BoardG431) over mmc-proto; 12009 frames."
+  ],
+  "order": 100,
+  "params": {
+    "divider": 20,
+    "drive": "Sensorless { amps: 3.0, omega_e: 94.24778 }",
+    "drive_step": "Sensorless { amps: 3.0, omega_e: 0.0 }",
+    "duration_s": 16.0,
+    "iq_A": null
+  },
+  "title": "I-f start, observer, hand-back, hold 0",
+  "unix_time": 1796409414
+}
