@@ -73,6 +73,7 @@ pub(crate) mod mode {
     pub const HALL_FOC: u8 = 7;
     pub const SS_HALL: u8 = 8;
     pub const HALL_POS: u8 = 9;
+    pub const HALL_TENSION: u8 = 10;
 }
 
 /// Open-loop voltage ceiling [V] (also the R/L probe's clamp).
@@ -172,6 +173,8 @@ impl DriveConfig {
             param::HFI_POL_A => (-0.5 * self.spec.i_trip, 0.5 * self.spec.i_trip),
             param::HFI_XSAT0 => (-2.0, 2.0),
             param::HFI_XSAT_W => (0.0, 500.0),
+            param::FRIC_VISC => (0.0, 0.1),
+            param::TENSION_SLEW => (0.0, 1000.0),
             // A sector between 30° and 90°: anything outside is a broken
             // sensor or a bad fit, not a placement tolerance.
             id if (param::HALL_W0..param::HALL_W0 + 6).contains(&id) => {
@@ -455,19 +458,25 @@ impl<const N: usize> Shared<N> {
                     DriveMode::HallFoc { amps, omega_e } => (mode::HALL_FOC, amps, omega_e),
                     DriveMode::SixStepHall { duty, omega_e } => (mode::SS_HALL, duty, omega_e),
                     DriveMode::HallPosition { amps, theta_m } => (mode::HALL_POS, amps, theta_m),
+                    DriveMode::HallTension { amps, omega_max } => {
+                        (mode::HALL_TENSION, amps, omega_max)
+                    }
                 };
                 // `clamp` passes NaN through; never let one reach the loop.
                 if !amp.is_finite() || !omega.is_finite() {
                     return nak(1);
                 }
-                if matches!(m, mode::HALL_FOC | mode::SS_HALL | mode::HALL_POS)
-                    && !self.cfg.spec.has_halls
+                if matches!(
+                    m,
+                    mode::HALL_FOC | mode::SS_HALL | mode::HALL_POS | mode::HALL_TENSION
+                ) && !self.cfg.spec.has_halls
                 {
                     return nak(1); // this board has no hall inputs
                 }
                 if (matches!(m, mode::SS_FORCED | mode::SS_SENSORLESS | mode::SS_HALL)
                     && !cfg!(feature = "sixstep"))
                     || (m == mode::HALL_POS && !cfg!(feature = "hall-pos"))
+                    || (m == mode::HALL_TENSION && !cfg!(feature = "tension"))
                 {
                     return nak(1); // not built into this firmware
                 }

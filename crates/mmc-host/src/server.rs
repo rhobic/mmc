@@ -651,6 +651,8 @@ fn default_params(cfg: &ServeCfg) -> [f32; param::COUNT] {
         0.0,   // hfi_pol_a (0 = built-in 0.6 A)
         0.0,   // hfi_xsat0 (0 = off)
         0.0,   // hfi_xsat_w
+        0.0,   // fric_visc
+        0.0,   // tension_slew (0 = a step)
     ]
 }
 
@@ -776,7 +778,8 @@ fn handle(
         | Message::SetDrive(DriveMode::SixStepSensorless { .. })
         | Message::SetDrive(DriveMode::HallFoc { .. })
         | Message::SetDrive(DriveMode::SixStepHall { .. })
-        | Message::SetDrive(DriveMode::HallPosition { .. }) => {
+        | Message::SetDrive(DriveMode::HallPosition { .. })
+        | Message::SetDrive(DriveMode::HallTension { .. }) => {
             // The virtual motor is a dq average-value model: it has no
             // floating terminal and no trapezoidal EMF, so it cannot honestly
             // run six-step. NAK until the phase-domain model lands, rather
@@ -799,7 +802,8 @@ fn handle(
                 | DriveMode::SixStepSensorless { .. }
                 | DriveMode::HallFoc { .. }
                 | DriveMode::SixStepHall { .. }
-                | DriveMode::HallPosition { .. } => {
+                | DriveMode::HallPosition { .. }
+                | DriveMode::HallTension { .. } => {
                     unreachable!("handled above")
                 }
             };
@@ -984,6 +988,8 @@ fn sim_param_range(id: u8) -> Option<(f32, f32)> {
         param::HFI_POL_A => (-0.75, 0.75),
         param::HFI_XSAT0 => (-2.0, 2.0),
         param::HFI_XSAT_W => (0.0, 500.0),
+        param::FRIC_VISC => (0.0, 0.1),
+        param::TENSION_SLEW => (0.0, 1000.0),
         id if (param::HALL_W0..param::HALL_W0 + 6).contains(&id) => {
             (std::f32::consts::FRAC_PI_6, std::f32::consts::FRAC_PI_2)
         }

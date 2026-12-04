@@ -40,6 +40,9 @@ struct SimBoard {
     /// overcurrent the debounce must not miss for alternating.
     glitch_a: f32,
     samples: u32,
+    /// External load on the shaft [N·m], against positive rotation (a
+    /// rope pulled out of a winch that winds in positive).
+    load: f32,
 }
 
 impl SimBoard {
@@ -57,6 +60,7 @@ impl SimBoard {
             drv_fault: false,
             glitch_a: 0.0,
             samples: 0,
+            load: 0.0,
         }
     }
 
@@ -107,7 +111,7 @@ impl SimBoard {
             _ => Default::default(),
         };
         for _ in 0..SUBSTEPS {
-            self.motor.step(v_ab, 0.0, self.dt_plant);
+            self.motor.step(v_ab, self.load, self.dt_plant);
             self.theta_m_total += self.motor.omega_m * self.dt_plant;
         }
     }
@@ -1641,5 +1645,121 @@ fn a_bus_sag_while_running_trips() {
         rig.run(0.01);
         assert_eq!(rig.sh.state(), st, "{hz} Hz: tripped on the sag");
         assert_eq!(rig.board.enables, 0, "{hz} Hz: stage off");
+    }
+}
+
+/// Tension mode (cable machine): `HallTension` on a small motor with
+/// friction. The user is a stiff hand: the rope moves at the speed the test
+/// imposes (or, released, not at all).
+#[cfg(feature = "tension")]
+mod tension {
+    use super::*;
+
+    const I_FRIC: f32 = 0.05;
+
+    fn rig() -> Rig {
+        let mut m = PmsmParams::small_bldc();
+        m.coulomb = I_FRIC * 1.5 * 7.0 * 0.008;
+        // A drum's worth of inertia: the bare rotor (1e-5) crosses the
+        // cap's taper in under a millisecond, before a hall edge can tell.
+        m.inertia = 1e-3;
+        let mut rig = Rig::with_motor(10_000, m);
+        rig.send(&Message::SetParam {
+            id: param::I_FRIC,
+            value: I_FRIC,
+        });
+        rig
+    }
+
+    /// Run with the rotor held at `w_e` [rad/s el] by the user; mean
+    /// measured q and lowest q reference over the last half.
+    fn user_at(rig: &mut Rig, w_e: f32, secs: f32) -> (f32, f32) {
+        let pp = rig.board.motor.params.pole_pairs as f32;
+        let n = (secs * rig.hz as f32) as u32;
+        let (mut iq, mut k, mut lo) = (0.0, 0, f32::INFINITY);
+        for i in 0..n {
+            rig.board.motor.omega_m = w_e / pp;
+            rig.run(1.0 / rig.hz as f32);
+            if i >= n / 2 {
+                iq += rig.telem(channel::I_Q);
+                k += 1;
+                lo = lo.min(rig.telem(channel::IQ_REF));
+            }
+        }
+        (iq / k as f32, lo)
+    }
+
+    fn start(rig: &mut Rig, amps: f32, omega_max: f32) {
+        let ack = rig.send(&Message::SetDrive(DriveMode::HallTension {
+            amps,
+            omega_max,
+        }));
+        assert!(matches!(ack, Message::Ack { .. }), "{ack:?}");
+    }
+
+    /// Held still, paying out, winding in: q is the tension, less the
+    /// drive's friction paying out (the user overcomes it anyway), plus it
+    /// winding in.
+    #[test]
+    fn tension_with_friction_compensated_both_ways() {
+        let mut rig = rig();
+        start(&mut rig, 0.5, 400.0);
+        for (w, want) in [(0.0, 0.5), (-150.0, 0.5 - I_FRIC), (150.0, 0.5 + I_FRIC)] {
+            let (iq, lo) = user_at(&mut rig, w, 0.2);
+            println!("user at {w}: iq {iq:.3} (want {want}) min ref {lo:.3}");
+            assert_eq!(rig.sh.state(), ST_RUN);
+            assert!((iq - want).abs() < 0.03, "at {w}: iq {iq}, want {want}");
+        }
+    }
+
+    /// Below friction paying out, q goes to zero, never negative: a
+    /// freewheel hub cannot push rope out, and a slack rope must not be.
+    #[test]
+    fn never_pushes() {
+        let mut rig = rig();
+        start(&mut rig, 0.02, 400.0);
+        let (_, lo) = user_at(&mut rig, -150.0, 0.2);
+        assert!(lo >= 0.0, "q reversed: {lo}");
+    }
+
+    /// Released (the user lets go): the rope retracts at the cap, not at
+    /// what the full tension would accelerate it to.
+    #[test]
+    fn a_released_rope_retracts_at_the_cap() {
+        let mut rig = rig();
+        start(&mut rig, 1.0, 200.0);
+        user_at(&mut rig, 0.0, 0.2);
+        let (_, hi) = rig.run_speed_range(0.5);
+        let w = rig.board.motor.omega_e();
+        println!("released: peak {hi:.0} settled {w:.0} rad/s el (cap 200)");
+        assert_eq!(rig.sh.state(), ST_RUN);
+        assert!(hi < 230.0, "overshot to {hi}");
+        assert!((w - 200.0).abs() < 25.0, "settled at {w}");
+    }
+
+    /// The sign of the command is the wind-in direction.
+    #[test]
+    fn negative_command_winds_in_negative() {
+        let mut rig = rig();
+        start(&mut rig, -0.5, 150.0);
+        rig.run(0.5);
+        let w = rig.board.motor.omega_e();
+        let q = rig.telem(channel::IQ_REF);
+        assert!(w < -100.0 && w > -180.0, "{w}");
+        assert!(q <= 0.0, "{q}");
+    }
+
+    /// Tension builds at `tension_slew`, not in a step.
+    #[test]
+    fn tension_slews() {
+        let mut rig = rig();
+        rig.send(&Message::SetParam {
+            id: param::TENSION_SLEW,
+            value: 2.0,
+        });
+        start(&mut rig, 1.0, 300.0);
+        user_at(&mut rig, 0.0, 0.25);
+        let q = rig.telem(channel::IQ_REF);
+        assert!((q - 0.5).abs() < 0.03, "{q} after 0.25 s at 2 A/s");
     }
 }

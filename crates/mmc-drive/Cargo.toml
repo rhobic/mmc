@@ -11,7 +11,7 @@ description = "Board-agnostic motor-drive application: drive state machine, prot
 # build everything). A drive mode that is not built in is NAKed at SetDrive,
 # as a board without halls refuses the hall modes; the parameter table is the
 # same in every build, so stored tables and the host tools are unaffected.
-default = ["sixstep", "estim", "cogging", "hall-pos", "telemetry", "burst"]
+default = ["sixstep", "estim", "cogging", "hall-pos", "tension", "telemetry", "burst"]
 # Six-step: forced, hall and sensorless (back-EMF zero crossings, needs the
 # terminal dividers), 120/180° conduction, the FOC→six-step live handover.
 sixstep = []
@@ -22,6 +22,9 @@ estim = []
 cogging = []
 # HallPosition drive: trapezoidal reference, position PID, hall tracker.
 hall-pos = []
+# Rope tension mode (cable machine / winch): hall FOC on a q-current
+# tension with friction compensation and a wind-in speed cap.
+tension = []
 # Host-link scaling (session 44). `telemetry`: the streaming channels — the
 # control tick's per-period snapshot and the link's frames (Stream,
 # SetTelemetry). Each 29-channel frame costs ~10–12 k cycles to snapshot and

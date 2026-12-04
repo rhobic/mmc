@@ -123,6 +123,9 @@ const FRIC_OMEGA: f32 = 5.0;
 /// correction [s]: the raw estimate's noise (±5 rad/s el at bw 50) must not
 /// move the frame.
 const HFI_XSAT_TAU: f32 = 0.02;
+/// Tension mode: the tension tapers linearly to zero over this last
+/// fraction of the wind-in speed cap.
+const TENSION_TAPER: f32 = 0.2;
 
 /// Phases of the HFI sensorless start.
 #[derive(Copy, Clone, Debug, PartialEq)]
@@ -248,6 +251,8 @@ pub struct Engine {
     /// The tracker's speed, low-passed ([`HFI_XSAT_TAU`]), scheduling the
     /// cross-saturation correction ([`hfi_xsat`]).
     hfi_w_lp: f32,
+    /// Tension mode: the slewed tension setpoint [A of q, magnitude].
+    tension: f32,
     /// The integer HFI drive (feature `fixq`), replacing the float HFI path.
     #[cfg(feature = "fixq")]
     fixq: Option<(FixHfi, FixParams)>,
@@ -335,6 +340,7 @@ impl Engine {
             hfi_runaway: 0,
             hfi_d_amp: 0.0,
             hfi_w_lp: 0.0,
+            tension: 0.0,
             #[cfg(feature = "fixq")]
             fixq: None,
             hall_state_prev: None,
@@ -759,7 +765,10 @@ impl Engine {
                     duties = svpwm(v_ab, vbus);
                     v_ab
                 }
-            } else if matches!(self.mode, mode::HALL_FOC | mode::SS_HALL | mode::HALL_POS) {
+            } else if matches!(
+                self.mode,
+                mode::HALL_FOC | mode::SS_HALL | mode::HALL_POS | mode::HALL_TENSION
+            ) {
                 // Hall-sensored: the calibrated halls own the angle. A short
                 // run of invalid states (a glitch) holds the last estimate;
                 // a longer one is a lost sensor and trips.
@@ -840,6 +849,51 @@ impl Engine {
                         .clamp(-auth, auth);
                     iq_ref = (iq_ref + p(param::COG_FF) * cog_unit)
                         .clamp(-p(param::IQ_LIMIT), p(param::IQ_LIMIT));
+                    let out = self.foc.as_mut().unwrap().step(
+                        i_abc,
+                        self.theta,
+                        self.omega,
+                        Dq { d: 0.0, q: iq_ref },
+                        vbus,
+                        dt,
+                    );
+                    duties = out.duties;
+                    v_dq = out.v_dq;
+                    i_dq = out.i_dq;
+                    out.v_ab
+                } else if cfg!(feature = "tension") && self.mode == mode::HALL_TENSION {
+                    // Rope tension: q carries the commanded tension plus the
+                    // drive's own friction, fed along the motion (friction
+                    // opposes it: paying out it adds to what the user feels,
+                    // winding in it takes away), so the rope sees the
+                    // tension either way. The sign of the command is the
+                    // wind-in direction and q never takes the other: a
+                    // freewheel hub cannot transmit it, and a slack rope
+                    // must not be pushed. Near the wind-in cap the tension
+                    // tapers to nothing over [`TENSION_TAPER`] of it, and
+                    // past the cap the friction term over as much again, so
+                    // the drive's own drag (q cannot brake) pulls the speed
+                    // back: a released rope retracts at the cap, not at
+                    // what the full tension accelerates it to.
+                    let lim = p(param::IQ_LIMIT);
+                    let dir = if amp_target < 0.0 { -1.0 } else { 1.0 };
+                    let want = amp_target.abs().min(lim);
+                    let slew = p(param::TENSION_SLEW);
+                    self.tension = if slew > 0.0 {
+                        self.tension + (want - self.tension).clamp(-slew * dt, slew * dt)
+                    } else {
+                        want
+                    };
+                    let w = dir * self.omega; // + winding in
+                    let fric = fric_ff(p(param::I_FRIC), w) + p(param::FRIC_VISC) * w;
+                    let cap = omega_target.abs();
+                    let k = if cap > 0.0 {
+                        (cap - w) / (TENSION_TAPER * cap)
+                    } else {
+                        1.0
+                    };
+                    let q = self.tension * k.clamp(0.0, 1.0) + fric * (1.0 + k).clamp(0.0, 1.0);
+                    iq_ref = dir * q.clamp(0.0, lim);
                     let out = self.foc.as_mut().unwrap().step(
                         i_abc,
                         self.theta,
@@ -1851,6 +1905,20 @@ impl Engine {
             self.pos_ref = TrapRef::new(0.0);
             self.pos_int = 0.0;
             self.iq_last = 0.0;
+        } else if mode == mode::HALL_TENSION {
+            self.foc = Some(Foc::with_feedforward(
+                gains,
+                Decoupling {
+                    ld: ls,
+                    lq: ls,
+                    flux: p(param::FLUX),
+                },
+            ));
+            self.seq = None;
+            self.speed = None;
+            self.sl_preload = 0.0;
+            // The tension builds from zero at `tension_slew`.
+            self.tension = 0.0;
         } else if mode == mode::HALL_FOC {
             // Same feedforward FOC and speed loop as sensorless, with the
             // amplitude of the command as the i_q authority (under

@@ -15,11 +15,12 @@ description = "ST EVLSERVO1 (STSPIN32G4 = STM32G431 + gate driver, 100 V power b
 # builds any set (tools/feature_sizes.sh). The board has no back-EMF
 # dividers, so six-step *sensorless* cannot lock here; forced and hall
 # six-step can.
-default = ["sixstep", "estim", "cogging", "hall-pos", "telemetry", "burst"]
+default = ["sixstep", "estim", "cogging", "hall-pos", "tension", "telemetry", "burst"]
 sixstep = ["mmc-drive/sixstep"]
 estim = ["mmc-drive/estim"]
 cogging = ["mmc-drive/cogging"]
 hall-pos = ["mmc-drive/hall-pos"]
+tension = ["mmc-drive/tension"]
 hfi-shadow = ["mmc-drive/hfi-shadow"]
 telemetry = ["mmc-drive/telemetry"]
 burst = ["mmc-drive/burst"]

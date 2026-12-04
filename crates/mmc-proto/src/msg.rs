@@ -226,7 +226,12 @@ pub mod param {
     /// Tracker speed [rad/s el, low-passed] below which `hfi_xsat0` blends
     /// in; 0 = off.
     pub const HFI_XSAT_W: u8 = 62;
-    pub const COUNT: usize = 63;
+    /// Viscous friction as q current [A per rad/s el]: with `i_fric` (the
+    /// Coulomb part) the tension mode's friction compensation.
+    pub const FRIC_VISC: u8 = 63;
+    /// Tension mode: slew of the tension setpoint [A/s]; 0 = a step.
+    pub const TENSION_SLEW: u8 = 64;
+    pub const COUNT: usize = 65;
     pub const NAMES: [&str; COUNT] = [
         "r",
         "l",
@@ -291,6 +296,8 @@ pub mod param {
         "hfi_pol_a",
         "hfi_xsat0",
         "hfi_xsat_w",
+        "fric_visc",
+        "tension_slew",
     ];
 }
 
@@ -372,6 +379,14 @@ pub enum DriveMode {
     /// slow constant-speed move, which the speed loop cannot do on halls.
     /// Wire code 9.
     HallPosition { amps: f32, theta_m: f32 },
+    /// Hall-sensored rope tension (a cable machine or winch held by a
+    /// user): FOC on the hall angle with i_q = `amps` (the tension, in q
+    /// amps; its sign is the wind-in direction, and i_q never takes the
+    /// other sign: a freewheel hub cannot transmit it) plus friction
+    /// compensation (`i_fric`, `fric_visc`), so the rope carries the
+    /// tension whichever way it moves. `omega_max` [rad/s el, > 0] caps the
+    /// wind-in speed: a released rope retracts no faster. Wire code 10.
+    HallTension { amps: f32, omega_max: f32 },
 }
 
 impl DriveMode {
@@ -389,6 +404,7 @@ impl DriveMode {
             DriveMode::HallFoc { amps, omega_e } => (7, amps, omega_e),
             DriveMode::SixStepHall { duty, omega_e } => (8, duty, omega_e),
             DriveMode::HallPosition { amps, theta_m } => (9, amps, theta_m),
+            DriveMode::HallTension { amps, omega_max } => (10, amps, omega_max),
         }
     }
 
@@ -411,6 +427,10 @@ impl DriveMode {
             9 => Ok(DriveMode::HallPosition {
                 amps: amp,
                 theta_m: omega_e,
+            }),
+            10 => Ok(DriveMode::HallTension {
+                amps: amp,
+                omega_max: omega_e,
             }),
             _ => Err(FrameError::Malformed),
         }
