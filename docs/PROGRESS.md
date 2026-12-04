@@ -69,6 +69,16 @@ buffer). New `DeviceKind::BoardG431` (wire 5) and a CI job.
     Open: why the rotor does not follow — the hub's freewheel clutch/gearbox
     load, too little torque at 2 A, or the shell held; needs the user's
     observation per direction and, ideally, the halls.
+  - **Scope (Rigol DS1054Z on phase U, 2 A / 3 Hz I-f):** 40.00 kHz, 0 to
+    12.2 V, mean duty 0.499; per-period high time swings ±200–380 ns at
+    3 Hz with flat plateaus — the commanded ±850 ns mostly cancelled by an
+    800 ns dead-time step that flips with the current's sign. Real current
+    alternates through the leg; the phase voltage left is ~0.12 V ≈ I·R.
+    The supply's small draw is expected (the bridge is a buck: ~1–2 W).
+  - Neither direction spun at 2 A. **Bench limits from the user:** supply
+    12 V limited to 0.4 A, 2 A "a bit aggressive" — conservative current
+    commands (≤ the 0.8 A `iq_limit` default) until said otherwise. A
+    10 A `i_trip` build for a 4 A test was made and reverted unrun.
   - **Halls read 0b111 throughout:** not connected, or the ST26C32 receiver
     still in differential mode (SB2–SB7, R87–R89) for single-ended hub halls.
 - Not covered by the drive yet: the encoder (counted, no drive mode: MS7),
