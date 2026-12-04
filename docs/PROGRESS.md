@@ -50,6 +50,21 @@ buffer). New `DeviceKind::BoardG431` (wire 5) and a CI job.
   load on U/V/W rather than noise (idle σ stayed ~0.16 A). The software
   trip worked as intended. To confirm what is connected before driving
   again.
+- **Motor attached: the winch-hub's `generic250`** (LY-36V250W geared
+  e-bike hub, 4.5:1, ~10 pole pairs assumed from the winch model's 45 at
+  the shell). That explains the 12 V trip above. Data in
+  `testresults/evlservo1-generic250/`:
+  - R/L probe at 0.3/0.6 V: **R = 0.096 Ω, L = 31 µH** per phase (drive
+    path; the board's path is milliohms), 3.1 A step. Positive voltage gave
+    positive current: **current-sense polarity confirmed.** The align step
+    still peaked at 5.06 A, right at the 5 A trip: on this motor use ≤ 0.3 V.
+  - I-f at 2 Hz el first ran at 0.8 A (the default `iq_limit` caps it);
+    with `iq_limit` 2 A, I-f at 3 Hz el held i_q 1.99 A, i_d ≈ 0, peak phase
+    2.6 A, no trip. v_q 0.40 V against R·i = 0.19 V leaves ~0.21 V of back-EMF
+    at 18.8 rad/s el → ψ ≈ 11 mWb (the winch model's kv implies ~14), so the
+    rotor followed the field.
+  - **Halls read 0b111 throughout:** not connected, or the ST26C32 receiver
+    still in differential mode (SB2–SB7, R87–R89) for single-ended hub halls.
 - Not covered by the drive yet: the encoder (counted, no drive mode: MS7),
   CAN, the NTC and the driver status (in `EVL_DIAG` for a debugger only),
   COMP3 DC-link overcurrent on PA0, brake chopper control on PB10 (held
