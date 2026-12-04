@@ -3,6 +3,60 @@
 Newest first. Every session that changes the project appends here: what landed,
 what was decided, what's next. The stable plan lives in [PLAN.md](PLAN.md).
 
+## 2026-12-04 — session 51: EVLSERVO1 bring-up, `mmc-fw-g431` fw 1 (bench 3, no motor)
+
+New board crate for the ST EVLSERVO1 (STSPIN32G4 = STM32G431 + gate driver;
+two STL160N10F8 per switch, 0.5 mΩ shunts). Branched from PR #13, so it has
+the TRGO = OC4REF current trigger from the start. Every drive subsystem is
+built in (69 KB of 126 KB flash, 21 KB of 32 KB RAM with a 4096-float burst
+buffer). New `DeviceKind::BoardG431` (wire 5) and a CI job.
+
+- **Board facts that differ from the shields:** six complementary gate
+  inputs (TIM1 CHx/CHxN on PE8–13, 800 ns dead time, driver interlock plus
+  a 150 ns floor); a phase is Hi-Z when both outputs are off (driver
+  pull-downs). The gate driver must be set up over I2C3 first (wake, VCC
+  10 V, READY also reports thermal shutdown, CLEAR the power-up RESET,
+  lock). nFAULT → TIM1_BKIN (PE15, AF2), READY → TIM1_BKIN2 (PE14, AF6).
+  Currents: ADC1 iU/iW and ADC2 iV in parallel on TIM1_TRGO, plus VBUS and
+  the NTC. Halls on PB6–8, encoder counted on TIM3, HSE = 24 MHz bypass.
+- **Datasheet trap:** `pdftotext -layout` scrambled DS13630's tables. The
+  register bit map was rebuilt from the defaults and confirmed on the chip
+  (LOGIC 0x73, READY 0x09, NFAULT 0x7F). The "7.2/9/10.8/13.5 V" column I
+  first took as VCC UVLO thresholds is the buck's minimum regulated output;
+  the VCC UVLO is a fixed 5.5 V (`-raw` extraction reads the table).
+  `vbus_min_run` is 7 V accordingly. The bench supply is **7.8 V**, so the
+  10 V gate buck runs in dropout (fine for now; full 10 V gate drive needs
+  VM above ~11 V).
+- **Verified on the board (no motor):** driver STATUS 0x80 (locked, no
+  fault), READY/nFAULT high, I2C clean; host link at 1 Mbaud (`params`,
+  `capture`, the panel); NTC ≈ 10.3 kΩ (room temperature); idle current
+  noise σ ≈ 0.17 A (2 counts). Open-terminal volt drive 1–3 V for 36 s+
+  with no driver trip; the driver's VDS monitor would trip on any gate that
+  failed to switch. **Forced break (EGR.BG over OpenOCD) mid-drive:**
+  ST_FAULT_DRV, telemetry kept flowing (the control interrupt survives),
+  Off → start re-arms. Parameter persist → reset → read back → erase →
+  defaults. Worst-case ISR: 3727 cycles in volt mode, 4754 in I-f (FOC), of
+  8500 per 20 kHz tick.
+- **Open:** one nFAULT break during the second-ever 2 V open-terminal run
+  (2.2 s in) left no cause: the driver's latch clears itself 160 µs after
+  the inputs go low, before the 100 ms poll. A TIM1 break interrupt now
+  reads STATUS over raw I2C within that window (`EVL_DIAG` words 8–11), and
+  it has not recurred in 50 s of further switching. Suspect: bootstrap/VCC
+  margin at VM = 7.8 V.
+- **Bench supply raised to 12 V** (reads 11.77 V). Driver still clean. A
+  20 Hz, 3 V open-loop volt drive then tripped **ST_FAULT_OC** 0.125 s in:
+  smooth, drive-synchronous three-phase currents summing to ~0 grew to
+  4.3 A on ~1 V phase-to-phase before the 5 A trip — the signature of a
+  load on U/V/W rather than noise (idle σ stayed ~0.16 A). The software
+  trip worked as intended. To confirm what is connected before driving
+  again.
+- Not covered by the drive yet: the encoder (counted, no drive mode: MS7),
+  CAN, the NTC and the driver status (in `EVL_DIAG` for a debugger only),
+  COMP3 DC-link overcurrent on PA0, brake chopper control on PB10 (held
+  off; the 65 V hardware comparator still works). Current-sense polarity
+  and the dead time are from the schematic and an estimate, to confirm
+  with a motor (R/L probe, `profile --only vdead`).
+
 ## 2026-12-04 — session 50: TRGO fix published; branch sync; EVLSERVO1 attached
 
 - **The break/control-interrupt fix from the 2026-10-14 local merge validation was never pushed.** Local `main`

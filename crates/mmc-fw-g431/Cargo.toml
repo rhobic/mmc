@@ -1,0 +1,48 @@
+[package]
+name = "mmc-fw-g431"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "ST EVLSERVO1 (STSPIN32G4 = STM32G431 + gate driver, 100 V power board): the MotorBoard under the mmc-drive application"
+
+# Detached from the root workspace: always builds for thumbv7em-none-eabihf
+# (see .cargo/config.toml).
+[workspace]
+
+[features]
+# Every subsystem the drive has (128 KB of flash is room for all of them).
+# Each passes through to mmc-drive, so `--no-default-features --features …`
+# builds any set (tools/feature_sizes.sh). The board has no back-EMF
+# dividers, so six-step *sensorless* cannot lock here; forced and hall
+# six-step can.
+default = ["sixstep", "estim", "cogging", "hall-pos", "telemetry", "burst"]
+sixstep = ["mmc-drive/sixstep"]
+estim = ["mmc-drive/estim"]
+cogging = ["mmc-drive/cogging"]
+hall-pos = ["mmc-drive/hall-pos"]
+hfi-shadow = ["mmc-drive/hfi-shadow"]
+telemetry = ["mmc-drive/telemetry"]
+burst = ["mmc-drive/burst"]
+fixq = ["mmc-drive/fixq"]
+
+[dependencies]
+mmc-core = { path = "../mmc-core" }
+mmc-drive = { path = "../mmc-drive", default-features = false, features = ["link"] }
+mmc-hal = { path = "../mmc-hal" }
+mmc-proto = { path = "../mmc-proto" }
+
+embassy-executor = { version = "0.10.0", features = ["platform-cortex-m", "executor-thread"] }
+# No `memory-x`: memory.x here reserves the last flash page for parameters
+# and gives the linker the full 32 KB of SRAM (embassy's lists 22 KB: it
+# leaves out the CCM SRAM that this part aliases right after SRAM2).
+embassy-stm32 = { version = "0.6.0", features = ["stm32g431vb", "rt", "time-driver-tim2", "unstable-pac"] }
+embassy-time = { version = "0.5.1", features = ["tick-hz-1_000_000"] }
+
+cortex-m = { version = "0.7.7", features = ["critical-section-single-core"] }
+cortex-m-rt = "0.7.5"
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = 2
+debug = 2

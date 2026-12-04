@@ -22,6 +22,7 @@ for the running log.
 | `mmc-host` | Host CLI: sim scenarios, TCP sim server, telemetry capture (TCP/serial), dashboard |
 | `mmc-fw-g0b1` | Protocol firmware for a Cortex-M0+ dev board (embassy) — outside the host workspace |
 | `mmc-fw-g474` | Board crate: 170 MHz Cortex-M4F dev board + STSPIN830 shield — clocks, PWM/ADC setup, serial and flash glue under `mmc-drive` |
+| `mmc-fw-g431` | Board crate: ST EVLSERVO1 (STSPIN32G4 = STM32G431 + gate driver, 100 V power board) — complementary PWM, gate-driver I2C setup, halls, encoder counter |
 
 ## Quickstart
 

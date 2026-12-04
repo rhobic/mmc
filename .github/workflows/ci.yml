@@ -71,6 +71,15 @@ jobs:
         working-directory: crates/mmc-fw-g474
       - run: tools/fw_size.sh crates/mmc-fw-g474 2048
 
+  firmware-g431:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      - run: cargo build --release
+        working-directory: crates/mmc-fw-g431
+      - run: tools/fw_size.sh crates/mmc-fw-g431 2048
+
   # The F302 is the tight one (62 KB of flash for the image). The check fails
   # below 2 KB free: about one rustc release's worth of code-size drift (the
   # 1.97 → 1.99 step moved it 1 KB) plus one modest feature, so the build

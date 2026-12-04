@@ -407,6 +407,10 @@ pub enum DeviceKind {
     BoardG474,
     /// STM32F302R8 dev board + L6230 three-shunt inverter shield.
     BoardF302,
+    /// ST EVLSERVO1: STSPIN32G4 (STM32G431 + gate driver) and its
+    /// 100 V / 0.5 mΩ-shunt power board. Wire value 5 (4 is the H743
+    /// skeleton's `Unknown(4)`).
+    BoardG431,
     Unknown(u8),
 }
 
@@ -417,6 +421,7 @@ impl DeviceKind {
             DeviceKind::BoardG0b1 => 1,
             DeviceKind::BoardG474 => 2,
             DeviceKind::BoardF302 => 3,
+            DeviceKind::BoardG431 => 5,
             DeviceKind::Unknown(v) => v,
         }
     }
@@ -427,6 +432,7 @@ impl DeviceKind {
             1 => DeviceKind::BoardG0b1,
             2 => DeviceKind::BoardG474,
             3 => DeviceKind::BoardF302,
+            5 => DeviceKind::BoardG431,
             v => DeviceKind::Unknown(v),
         }
     }
@@ -952,6 +958,17 @@ mod tests {
                 burst_cap: 2048,
             }),
         ));
+        round_trip(Message::Info(DeviceInfo::new(
+            DeviceKind::BoardG431,
+            1,
+            "mmc-g431",
+        )));
+        // The H743 skeleton's kind stays where it is on the wire.
+        round_trip(Message::Info(DeviceInfo::new(
+            DeviceKind::Unknown(4),
+            1,
+            "mmc-h743",
+        )));
         round_trip(Message::SetTelemetry {
             divider: 10,
             mask: crate::channel::ALL,
