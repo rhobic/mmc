@@ -3,6 +3,30 @@
 Newest first. Every session that changes the project appends here: what landed,
 what was decided, what's next. The stable plan lives in [PLAN.md](PLAN.md).
 
+## 2026-12-05 — session 53: generic250 HFI hand-back on the twin; drive-train model
+
+Why did fw 5's hand-back to HFI trip on the bench (`lowspeed-hb/hb_15to5`:
+HFI takes over at 37 rad/s el, its speed estimate falls through zero within
+0.1 s and runs negative, the speed loop winds i_q to `iq_limit`, OC)?
+
+- **The twin does not reproduce it.** With the bench's measured HFI facts
+  (saliency, cross-saturation from `hfi-shadow`, the weak polarity contrast)
+  its carrier response matches the bench's, and the same firmware and
+  parameters hold every target from the hand-back down to standstill.
+- **Ruled out on the twin, each alone:** a stronger cross-saturation (the
+  size of the standstill drift), bench-level current-sense noise, phase-V
+  gain/offset error between ADC2 and ADC1, and, with a new drive-train model
+  (mesh compliance, backlash, load-side inertia and friction, stiction),
+  gearbox backlash and stiction, including through zero and into reverse.
+  On the bench's step the hub's own friction decelerates it faster than the
+  speed ramp, so the torque never reverses through the play.
+- **Levers the twin shows at a few rad/s el:** a quieter carrier (0.5 V)
+  loses lock; a lower tracker bandwidth (`hfi_bw` 75) and a stronger carrier
+  (1.5–2 V) cut the speed-estimate noise severalfold.
+- **Next on the bench:** retry the hand-back at `hfi_bw` 75 (and `hfi_v`
+  1.5–2 V); wire the hub's halls for angle truth and polarity; capture the
+  hand-back at full rate.
+
 ## 2026-12-04 — session 52: generic250 spins sensorless; ψ, J, friction; loops tuned (fw 2)
 
 Bench 3 (EVLSERVO1) with the winch-hub `generic250`, supply raised 12 V →
