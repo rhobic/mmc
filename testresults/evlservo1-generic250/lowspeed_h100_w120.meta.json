@@ -1,0 +1,17 @@
+{
+  "command": "mmc-host capture --serial COM5 --baud 1000000 --divider 20 --duration 10",
+  "description": "Ad-hoc telemetry capture.",
+  "notes": [
+    "Captured live from mmc-g431 (BoardG431) over mmc-proto; 7411 frames."
+  ],
+  "order": 100,
+  "params": {
+    "divider": 20,
+    "drive": "Sensorless { amps: 3.0, omega_e: 120.0 }",
+    "drive_step": null,
+    "duration_s": 10.0,
+    "iq_A": null
+  },
+  "title": "lowspeed h100 w120",
+  "unix_time": 1796406055
+}

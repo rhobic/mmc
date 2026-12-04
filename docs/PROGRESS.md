@@ -48,8 +48,26 @@ motor: bring-up report").
   overshoot 6 rad/s el, 200 → 300 step peaks at 307 and settles to ±1.5,
   peak phase current 3.5 A (`step_bw15/25`). Persisted: `tuned_v1.json`
   (iq_limit 3 A, omega_accel 120).
-- Next: confirm pole pairs; `profile --only vdead` and a higher observer
-  leak to remove the 1× f_e error at its source; halls.
+- **Dead time measured, compensation left off** (`vdead/ladder.txt`; DC
+  ladder 0.15–0.7 V by hand, because the profiler's `vdead` stage sizes its
+  ladder from a 1.5 A host constant: 0.1 V on this motor, all deadband). No
+  deadband: L = 31 µH at 22 V / 40 kHz gives ~4 A p-p ripple, so the loss is
+  proportional below ~3 A (0.21 Ω effective against R 0.096). Fit with the
+  per-phase clamp model and R fixed: v_dead 0.326 V, i_thresh 3.25 A
+  (14 mV rms). Applied, v_q matched ψω + Ri better but the 1× f_e speed
+  ripple rose 2.1 → 9.1 rad/s el and the handover overshoot 6 → 22: the soft
+  compensation is a −0.1 Ω feed-forward that costs damping. The 1× f_e
+  ripple is therefore not the observer's dead-time error; the next suspect is
+  mechanical (a 10-tooth sun pinion would mesh at exactly f_e), or
+  current-sense offset/gain across the ADC1/ADC2 split. Saved v_dead = 0.
+- **Sensorless reaches far lower than the 150 handover suggested**
+  (`lowspeed_*`): handover at 100/75/50/35 rad/s el all lock and hold
+  (±1.3–1.8 rad/s el); after a 35 handover the loop holds 25 rad/s el
+  (±2.5), ≈ 5 rpm at the hub, with v_q still carrying the back-EMF (0.64 V
+  against ~0.29 V stalled). Firmware floor for `sl_handoff` is 30 (2× the
+  observer leak). **Saved `sl_handoff` 50** (`tuned_v2.json`).
+- Next: confirm pole pairs; find the 1× f_e ripple's source (scope on a
+  phase current, or the halls); halls for standstill hold.
 
 ## 2026-12-04 — session 51: EVLSERVO1 bring-up, `mmc-fw-g431` fw 1 (bench 3, no motor)
 

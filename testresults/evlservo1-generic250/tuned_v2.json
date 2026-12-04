@@ -1,0 +1,15 @@
+{
+ "r": 0.096,
+ "l": 3.1e-05,
+ "flux": 0.0153,
+ "pole_pairs": 10.0,
+ "iq_limit": 3.0,
+ "omega_accel": 120.0,
+ "sl_handoff": 50.0,
+ "speed_kp": 0.07096,
+ "speed_ki": 0.4435,
+ "inertia": 0.0065,
+ "cur_bw": 2500.0,
+ "v_dead": 0.0,
+ "i_thresh": 0.2
+}

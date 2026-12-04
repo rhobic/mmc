@@ -1,0 +1,17 @@
+{
+  "command": "mmc-host capture --serial COM5 --baud 1000000 --divider 20 --duration 1.5",
+  "description": "Ad-hoc telemetry capture.",
+  "notes": [
+    "Captured live from mmc-g431 (BoardG431) over mmc-proto; 1150 frames."
+  ],
+  "order": 100,
+  "params": {
+    "divider": 20,
+    "drive": "OpenLoopVoltage { volts: 0.3, omega_e: 0.0 }",
+    "drive_step": null,
+    "duration_s": 1.5,
+    "iq_A": null
+  },
+  "title": "up 0.30",
+  "unix_time": 1796405909
+}
