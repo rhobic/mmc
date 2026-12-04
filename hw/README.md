@@ -19,6 +19,9 @@ generated for this project.
 | `x-nucleo-ihm07m1_schematic.pdf` | X-NUCLEO-IHM07M1 inverter shield schematic (L6230) | [st.com — X-NUCLEO-IHM07M1](https://www.st.com/en/ecosystems/x-nucleo-ihm07m1.html) → CAD Resources |
 | `mb1136-default-c04_schematic.pdf` | NUCLEO-F302R8 board schematic (MB1136) | [st.com — NUCLEO-F302R8](https://www.st.com/en/evaluation-tools/nucleo-f302r8.html) → CAD Resources |
 | `l6230.pdf` | L6230 three-phase DMOS driver datasheet | [st.com — L6230](https://www.st.com/en/motor-drivers/l6230.html) |
+| `evlservo1-ctrl1-r1-schematics.pdf` | EVLSERVO1 control board (SERVO_CTRL1-R1, STSPIN32G4) schematic | [st.com — EVLSERVO1](https://www.st.com/en/evaluation-tools/evlservo1.html) → CAD Resources |
+| `evlservo1-inv1-r1-schematics.pdf` | EVLSERVO1 power board (SERVO_INV1-R1) schematic | same page |
+| `stspin32g4.pdf` | STSPIN32G4 datasheet (STM32G431 + gate driver; driver registers over internal I²C) | [st.com — STSPIN32G4](https://www.st.com/en/motor-drivers/stspin32g4.html) — **not yet downloaded** |
 | `qbl5704_datasheet_v1.05.pdf` | Trinamic QMot QBL5704 BLDC datasheet (motor 2) | [analog.com — QBL5704](https://www.analog.com/en/products/qbl5704.html) (Trinamic is now part of ADI) |
 
 st.com refuses scripted downloads (the request hangs with zero bytes), so
@@ -30,6 +33,7 @@ fetch these by hand in a browser.
 | --- | --- | --- | --- |
 | 1 | NUCLEO-G474RE (170 MHz M4F) | X-NUCLEO-IHM16M1 (STSPIN830) | `mmc-fw-g474` |
 | 2 | NUCLEO-F302R8 (72 MHz M4F, 64 KB / 16 KB) | X-NUCLEO-IHM07M1 (L6230) | `mmc-fw-f302` |
+| 3 | EVLSERVO1 control board: STSPIN32G4 (STM32G431, 170 MHz M4F, 128 KB / 32 KB) | EVLSERVO1 power board (2× STL160N10F8 per switch) | none yet |
 
 Both shields use the same current-sense front end (0.33 Ω shunts, 680R/2.2k
 bias, ×1.53) and the same 10k/2.2k BEMF dividers, which is why the drive's
@@ -72,3 +76,24 @@ docs, so you can usually work without the PDFs:
 - **L6230 datasheet** — R_DS(on) HS+LS ≈ 1.35 Ω typ, the board's
   `r_path` estimate (1.0 Ω with the shunt), and internal dead time: at a
   30 V bus it costs ~0.8 V of command (measured, session 30).
+
+- **EVLSERVO1 schematics** (bench 3, attached 2026-12-04, no firmware of
+  ours yet). STLINK-V3 on the STDC14 connector J1, VCP on USART1 PA9/PA10.
+  HSE is a 24 MHz **oscillator** into PF0 (bypass, not a crystal).
+  - **Current sense:** three low-side 0.5 mΩ shunts, external TSV991 amps,
+    gain 20, biased at VREF+/2 → **0.01 V/A, ±165 A** on PC1/PC2/PC3
+    (ADC1/2 IN7/IN8/IN9). That is ~80 mA per 12-bit count: our small
+    motors sit at one or two counts. The G431's internal op-amps are unused.
+  - OCP: the three amp outputs averaged (1k each, 1 nF) into PA0 = COMP3_INP.
+    VBUS: PA1, 72.3k/3.01k (÷25, ~82 V full scale), also COMP1_INP.
+    NTC: PC0 (4.7k to ground, 100 Ω from VREF+; NTC on the power board).
+  - **Hardware brake:** a comparator on VM switches the brake MOSFET (to the
+    CON5 BRK resistor) on at 65 V, off at 62 V; PB10 can force it on.
+  - Halls PB6/7/8 = TIM4 CH1-3 via an ST26C32 differential receiver (SB2-SB7
+    select single-ended and the sensor supply); encoder A/B/Z PB4/PB5/PB3 =
+    TIM3 via STR485E, PD2 selects; FDCAN1 PA11/PA12 (TCAN330); user
+    button/LED on PC14, SCREF from a 22k/10k divider.
+  - Gate driver, buck (VCC) and 3.3 V regulator are inside the STSPIN32G4;
+    the driver's setup goes over its internal I²C, which the schematic does
+    not show — needs the STSPIN32G4 datasheet.
+  - Factory firmware (~44 KB, RDP 0) backed up to `hw/evlservo1/` (untracked).

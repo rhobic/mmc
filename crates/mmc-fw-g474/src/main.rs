@@ -208,7 +208,7 @@ static SHARED: Shared<BURST> = Shared::new(
     DriveConfig {
         spec: SPEC,
         kind: DeviceKind::BoardG474,
-        fw_version: 44,
+        fw_version: 45,
         name: "mmc-g474",
         defaults: DEFAULTS,
     },
@@ -480,6 +480,11 @@ fn init_motor_peripherals() {
         // TRGO2 follows OC5REF; ADC2 triggers from it while ADC1 keeps CC4 at
         // the counter peak, where the low-side shunts carry phase current.
         TIM1.cr2().modify(|w| w.set_mms2(vals::Mms2::COMPARE_OC5));
+        // TRGO follows OC4REF, whose rising edge is the CC4 match on the
+        // down-count: ADC1 triggers from it rather than from the CC4 event,
+        // which the advanced timer gates with MOE — a break would otherwise
+        // stop the control interrupt itself (found on the F302 bench, fw 37).
+        TIM1.cr2().modify(|w| w.set_mms(vals::Mms::COMPARE_OC4));
         TIM1.cr1().modify(|w| {
             w.set_cms(vals::Cms::CENTER_ALIGNED1);
             w.set_arpe(true);
@@ -552,7 +557,7 @@ fn init_motor_peripherals() {
         // no matter what the bridge is actually doing.
         ADC1.jsqr().write(|w| {
             w.set_jl(3); // 4 conversions
-            w.set_jextsel(1); // tim1_cc4
+            w.set_jextsel(0); // tim1_trgo = OC4REF: the CC4 instant, not gated by MOE
             w.set_jexten(Exten::RISING_EDGE);
             w.set_jsq(0, 2); // iU  PA1
             w.set_jsq(1, 12); // iV  PB1
