@@ -1118,6 +1118,10 @@ fn hfi_hands_back_and_reverses_through_zero() {
     feature = "fixq",
     ignore = "the integer HFI path has no observer handover"
 )]
+#[cfg_attr(
+    feature = "hfi-shadow",
+    ignore = "a hfi-shadow build never hands back to HFI"
+)]
 fn hfi_low_speed_by_hand_back_without_a_polarity_read() {
     let mut motor = PmsmParams::small_bldc();
     motor.lq = 1.25 * motor.ld;
@@ -1175,6 +1179,59 @@ fn hfi_low_speed_by_hand_back_without_a_polarity_read() {
     }
     println!("hand-back low speed: {speeds:?}");
     assert!(!seen_hfi_start, "started on HFI, not I-f");
+}
+
+/// A frame turned past 90° (forced here by an absurd `hfi_xsat`, as a
+/// tracker slip does on the bench) turns q current into torque the other way,
+/// and the rotor runs off backwards at whatever speed that torque meets
+/// friction, under the q limit. The runaway trip stops it as a stall.
+#[test]
+#[cfg_attr(
+    feature = "hfi-shadow",
+    ignore = "a hfi-shadow build starts sensorless on I-f, HFI only shadowing"
+)]
+#[cfg_attr(feature = "fixq", ignore = "the integer HFI path has no runaway trip")]
+fn hfi_runaway_trips() {
+    let mut motor = PmsmParams::small_bldc();
+    motor.lq = 1.25 * motor.ld;
+    // Heavy and with friction, like the hub: a light frictionless rotor
+    // whips round and the tracker falls back onto it by itself.
+    motor.inertia = 1.0e-3;
+    motor.coulomb = 0.02;
+    motor.viscous = 2.0e-5;
+    let mut rig = Rig::build(10_000, motor, false);
+    rig.board.motor.ld_sat = 0.15;
+    for (id, v) in [
+        (param::HFI_V, 1.0),
+        (param::HFI_XI, 0.11),
+        (param::HFI_BW, 150.0),
+        (param::HFI_ID, 0.3),
+        (param::HFI_XSAT, 2.0),
+        (param::SL_HANDOFF, 1000.0),
+    ] {
+        assert!(matches!(
+            rig.send(&Message::SetParam { id, value: v }),
+            Message::Ack { .. }
+        ));
+    }
+    rig.send(&Message::SetDrive(DriveMode::Sensorless {
+        amps: 0.5,
+        omega_e: 100.0,
+    }));
+    let mut worst = 0.0f32;
+    for _ in 0..30 {
+        rig.run_with(0.05, true);
+        worst = worst.max(-rig.board.motor.omega_e());
+    }
+    println!(
+        "frame past 90 deg: ran backwards to {worst:.0} rad/s el, state {}",
+        rig.sh.state()
+    );
+    assert_eq!(rig.sh.state(), mmc_drive::ST_STALL, "did not trip");
+    assert!(
+        worst > 20.0,
+        "never ran backwards: the test did not provoke a runaway"
+    );
 }
 
 /// The spread carrier (`hfi_spread` 2: random frame polarity and length)

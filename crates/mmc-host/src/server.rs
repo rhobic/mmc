@@ -649,6 +649,8 @@ fn default_params(cfg: &ServeCfg) -> [f32; param::COUNT] {
         0.5,   // hfi_id
         0.0,   // hfi_v_hi
         0.0,   // hfi_pol_a (0 = built-in 0.6 A)
+        0.0,   // hfi_xsat0 (0 = off)
+        0.0,   // hfi_xsat_w
     ]
 }
 
@@ -975,10 +977,13 @@ fn sim_param_range(id: u8) -> Option<(f32, f32)> {
         param::HFI_KP => (0.0, 0.1),
         param::HFI_KI => (0.0, 10.0),
         param::HFI_POL_S => (0.002, 0.05),
-        param::HFI_POL_N => (1.0, 20.0),
+        param::HFI_POL_N => (0.0, 20.0),
         param::HFI_SPREAD => (0.0, 2.0),
         param::HFI_ID => (0.0, 0.75),
         param::HFI_V_HI => (0.0, 3.0),
+        param::HFI_POL_A => (-0.75, 0.75),
+        param::HFI_XSAT0 => (-2.0, 2.0),
+        param::HFI_XSAT_W => (0.0, 500.0),
         id if (param::HALL_W0..param::HALL_W0 + 6).contains(&id) => {
             (std::f32::consts::FRAC_PI_6, std::f32::consts::FRAC_PI_2)
         }

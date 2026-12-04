@@ -1,0 +1,17 @@
+{
+  "command": "mmc-host capture --serial COM5 --baud 1000000 --divider 20 --duration 16",
+  "description": "Ad-hoc telemetry capture.",
+  "notes": [
+    "Captured live from mmc-g431 (BoardG431) over mmc-proto; 11959 frames."
+  ],
+  "order": 100,
+  "params": {
+    "divider": 20,
+    "drive": "Sensorless { amps: 3.0, omega_e: 94.24778 }",
+    "drive_step": "Sensorless { amps: 3.0, omega_e: 18.849556 }",
+    "duration_s": 16.0,
+    "iq_A": null
+  },
+  "title": "fw7 hand-back xsat 0.3 to 3 Hz el",
+  "unix_time": 1796410279
+}

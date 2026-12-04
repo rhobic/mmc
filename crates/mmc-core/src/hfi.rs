@@ -136,6 +136,9 @@ pub struct Tracker {
     seq: CarrierSeq,
     /// Periods since the error last refreshed.
     since: u8,
+    /// Error refreshes so far, up to [`WARM_UPDATES`]: the PLL is not
+    /// steered before the normaliser has settled.
+    warm: u8,
 }
 
 /// Carrier frame sequencer. Fixed (`spread` 0): `++−−` forever, one tone at
@@ -194,6 +197,10 @@ impl CarrierSeq {
     }
 }
 
+/// Error refreshes the tracker waits before it steers: the normaliser's
+/// time constant is ~10 of them, and from zero it needs a few to be usable.
+const WARM_UPDATES: u8 = 16;
+
 impl Tracker {
     /// `v_h` carrier amplitude [V], `xi` the saliency ratio (from the
     /// sweep), `bandwidth` the PLL's natural frequency [rad/s].
@@ -213,6 +220,7 @@ impl Tracker {
             err: 0.0,
             seq: CarrierSeq::new(0),
             since: 0,
+            warm: 0,
         }
     }
 
@@ -257,7 +265,12 @@ impl Tracker {
             // ~10-update average: the normaliser need not be fast.
             self.d_fresh = Some(dd);
             self.d_amp += 0.1 * (dd - self.d_amp);
-            if self.d_amp.abs() > 1e-4 {
+            // The error is the cross response over the normaliser: until that
+            // has settled (it starts at zero unless seeded, as on a hand-back
+            // from an I-f start), it would divide by almost nothing and clamp,
+            // kicking the angle ~1 rad per millisecond (bench, generic250).
+            self.warm = self.warm.saturating_add(1);
+            if self.d_amp.abs() > 1e-4 && self.warm > WARM_UPDATES {
                 self.err = (dq / self.d_amp).clamp(-1.0, 1.0);
             }
         } else {

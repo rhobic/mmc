@@ -56,7 +56,10 @@ const MAGIC: u32 = 0x4D4D_4350; // "MMCP"
 ///
 /// v17 (2026-12-04): added `hfi_pol_a` (polarity pulse current), 60 → 61
 /// params.
-const VERSION: u32 = 17;
+///
+/// v18 (2026-12-04): added `hfi_xsat0`, `hfi_xsat_w` (standstill
+/// cross-saturation schedule), 61 → 63 params.
+const VERSION: u32 = 18;
 const HDR: usize = 2; // magic + version
 const CRC_IDX: usize = HDR + param::COUNT;
 const WORDS: usize = (CRC_IDX + 1 + 1) & !1; // +crc, round up to even

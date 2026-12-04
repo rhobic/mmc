@@ -1,0 +1,17 @@
+{
+  "command": "mmc-host capture --serial COM5 --baud 1000000 --divider 20 --duration 16",
+  "description": "Ad-hoc telemetry capture.",
+  "notes": [
+    "Captured live from mmc-g431 (BoardG431) over mmc-proto; 11482 frames."
+  ],
+  "order": 100,
+  "params": {
+    "divider": 20,
+    "drive": "Sensorless { amps: 3.0, omega_e: 94.24778 }",
+    "drive_step": "Sensorless { amps: 3.0, omega_e: 31.415928 }",
+    "duration_s": 16.0,
+    "iq_A": null
+  },
+  "title": "hand-back, shared gains, hfi_bw 50",
+  "unix_time": 1796409785
+}

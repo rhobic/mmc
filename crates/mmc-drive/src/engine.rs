@@ -97,17 +97,32 @@ fn hfi_pol_a(set: f32, i_trip: f32) -> f32 {
 /// away past ~0.6 A); far enough off, q current makes no torque and the speed
 /// loop winds to its limit holding a stopped rotor (session 39).
 const HFI_STUCK_S: f32 = 0.5;
+/// HFI runaway: the tracker's speed off the reference by more than
+/// `0.5·sl_handoff + |reference|` for this long trips a stall. A tracker that
+/// slips half a turn reverses the torque, and the rotor then runs the other
+/// way at the speed where that torque meets friction — below the q limit, so
+/// the lock-up trip never sees it (generic250 bench: −275 rad/s el against
+/// +12.6, at ~2.9 A of 4.5). Braking a load that turns the rotor the way the
+/// reference asks is not a runaway and does not count.
+const HFI_RUNAWAY_S: f32 = 0.2;
 /// Below this fraction of `sl_handoff` (estimate and reference both) a
 /// sensorless drive running on the flux observer hands back to HFI
 /// (`hfi_v` > 0); hysteresis against the handover at `sl_handoff`. Low:
 /// HFI's angle degrades with speed, and at 0.3 V a hand-back at 0.6 (210
 /// rad/s el on motor 3) tripped; the observer holds well to ~150 there.
 const HFI_HANDBACK: f32 = 0.45;
+/// After a hand-back the speed loop is frozen and q held this long while
+/// the tracker settles (bw 50 rad/s: a few time constants).
+const HFI_SETTLE_S: f32 = 0.15;
 /// Slew of the scheduled carrier amplitude [V/s] (`hfi_v` ↔ `hfi_v_hi`).
 const HFI_V_SLEW: f32 = 2.0;
 /// Speed [rad/s el] over which the friction feed-forward (`sl_fric`) fades
 /// in from zero, so it changes sign smoothly through a zero crossing.
 const FRIC_OMEGA: f32 = 5.0;
+/// Low-pass of the tracker speed that schedules the cross-saturation
+/// correction [s]: the raw estimate's noise (±5 rad/s el at bw 50) must not
+/// move the frame.
+const HFI_XSAT_TAU: f32 = 0.02;
 
 /// Phases of the HFI sensorless start.
 #[derive(Copy, Clone, Debug, PartialEq)]
@@ -125,6 +140,12 @@ struct HfiStart {
     acc: [f32; 2],
     n: [u32; 2],
     pairs: u32,
+    /// A hand-back from the flux observer: the q current it ran on (at
+    /// least `sl_fric`, signed with the reference), held
+    /// with the speed loop frozen for [`HFI_SETTLE_S`] while the fresh
+    /// tracker converges (its speed is a transient there, and the loop
+    /// acting on it swung q below friction and stalled the generic250).
+    hold: Option<f32>,
 }
 
 // Locked-rotor R/L probe (RunTest RL_STEP): rotor-align time at the first
@@ -219,9 +240,14 @@ pub struct Engine {
     hfi_start: Option<HfiStart>,
     hfi_edge_err: f32,
     hfi_stuck: u32,
+    /// Ticks the HFI run has been in runaway ([`HFI_RUNAWAY_S`]).
+    hfi_runaway: u32,
     /// The last tracker's d response, to start a handed-back one calibrated
     /// (a fresh one starts at 0 and its first errors are noise over nothing).
     hfi_d_amp: f32,
+    /// The tracker's speed, low-passed ([`HFI_XSAT_TAU`]), scheduling the
+    /// cross-saturation correction ([`hfi_xsat`]).
+    hfi_w_lp: f32,
     /// The integer HFI drive (feature `fixq`), replacing the float HFI path.
     #[cfg(feature = "fixq")]
     fixq: Option<(FixHfi, FixParams)>,
@@ -306,7 +332,9 @@ impl Engine {
             hfi_start: None,
             hfi_edge_err: 0.0,
             hfi_stuck: 0,
+            hfi_runaway: 0,
             hfi_d_amp: 0.0,
+            hfi_w_lp: 0.0,
             #[cfg(feature = "fixq")]
             fixq: None,
             hall_state_prev: None,
@@ -962,15 +990,38 @@ impl Engine {
                         let d = (omega_target - self.omega_ref_cur).clamp(-accel * dt, accel * dt);
                         self.omega_ref_cur += d;
                         let lim = p(param::IQ_LIMIT);
-                        iq_cmd = (self
-                            .speed
-                            .as_mut()
-                            .unwrap()
-                            .update(self.omega_ref_cur, w, dt)
-                            + fric_ff(p(param::SL_FRIC), self.omega_ref_cur))
+                        let ff = fric_ff(p(param::SL_FRIC), self.omega_ref_cur);
+                        let settle = cfg.ticks(HFI_SETTLE_S);
+                        iq_cmd = match st.hold {
+                            Some(h) if st.ticks <= settle => {
+                                if st.ticks == settle {
+                                    // Bumpless: the loop resumes on h.
+                                    let kp = if p(param::HFI_KP) > 0.0 {
+                                        p(param::HFI_KP)
+                                    } else {
+                                        p(param::SPEED_KP)
+                                    };
+                                    self.speed
+                                        .as_mut()
+                                        .unwrap()
+                                        .preload(h - ff - kp * (self.omega_ref_cur - w));
+                                }
+                                h
+                            }
+                            _ => {
+                                self.speed
+                                    .as_mut()
+                                    .unwrap()
+                                    .update(self.omega_ref_cur, w, dt)
+                                    + ff
+                            }
+                        }
                         .clamp(-lim, lim);
                         let stuck = iq_cmd.abs() >= 0.9 * lim
                             && w.abs() < 0.5 * self.omega_ref_cur.abs().max(FRIC_OMEGA);
+                        let runaway = (w - self.omega_ref_cur).abs()
+                            > 0.5 * p(param::SL_HANDOFF) + self.omega_ref_cur.abs();
+                        self.hfi_runaway = if runaway { self.hfi_runaway + 1 } else { 0 };
                         self.hfi_stuck = if stuck {
                             self.hfi_stuck + 1
                         } else {
@@ -1006,7 +1057,8 @@ impl Engine {
                 // Cross-saturation: q current turns the saliency axis the
                 // tracker locks onto; the rotor's d axis is that plus
                 // `hfi_xsat`·i_q. The carrier stays on the tracker's own axis.
-                let th = wrap_angle(tr.theta() + w * dt + p(param::HFI_XSAT) * iq_cmd);
+                self.hfi_w_lp += (w - self.hfi_w_lp) * (dt / HFI_XSAT_TAU).min(1.0);
+                let th = wrap_angle(tr.theta() + w * dt + hfi_xsat(&p, self.hfi_w_lp) * iq_cmd);
                 // Locking and polarity happen on a rotor meant to stand
                 // still: the tracker's speed is noise there, and fed to the
                 // FOC's back-EMF and cross-coupling feedforward it becomes q
@@ -1277,8 +1329,11 @@ impl Engine {
                 } else {
                     self.stall_strikes = 0;
                 }
-                if self.hfi_stuck >= cfg.ticks(HFI_STUCK_S) {
+                if self.hfi_stuck >= cfg.ticks(HFI_STUCK_S)
+                    || self.hfi_runaway >= cfg.ticks(HFI_RUNAWAY_S)
+                {
                     self.hfi_stuck = 0;
+                    self.hfi_runaway = 0;
                     self.trip(sh, b, ST_STALL);
                 }
             }
@@ -1692,6 +1747,8 @@ impl Engine {
         self.v_applied2 = AlphaBeta::default();
         self.stall_strikes = 0;
         self.hfi_stuck = 0;
+        self.hfi_runaway = 0;
+        self.hfi_w_lp = 0.0;
         self.probe_ticks = 0;
         let (rs, ls) = (p(param::R), p(param::L));
         let gains = current_pi_gains(rs, ls, p(param::CUR_BW));
@@ -1881,6 +1938,7 @@ impl Engine {
             acc: [0.0; 2],
             n: [0; 2],
             pairs: 0,
+            hold: None,
         });
         if self.hfi_start.is_some() {
             // The speed reference ramps from rest, not from the I-f handoff.
@@ -2286,11 +2344,12 @@ impl Engine {
             p(param::HFI_V_HI).max(p(param::HFI_V)),
             p(param::HFI_XI),
             p(param::HFI_BW),
-            theta - p(param::HFI_XSAT) * iq,
+            theta - hfi_xsat(p, omega) * iq,
         )
         .with_spread(p(param::HFI_SPREAD) as u8);
         tr.set_omega(omega);
         tr.d_amp = self.hfi_d_amp;
+        self.hfi_w_lp = omega;
         self.hfi = Some(tr);
         self.hfi_start = Some(HfiStart {
             phase: HfiPhase::Run,
@@ -2298,6 +2357,16 @@ impl Engine {
             acc: [0.0; 2],
             n: [0; 2],
             pairs: 0,
+            // At least friction: the observer's q at a ramp-down hand-back
+            // is below it (generic250: 0.86 A against 1.35, into stiction).
+            hold: Some({
+                let ff = fric_ff(p(param::SL_FRIC), self.omega_ref_cur);
+                if ff != 0.0 {
+                    ff.signum() * iq.abs().max(ff.abs())
+                } else {
+                    iq
+                }
+            }),
         });
         if p(param::HFI_KP) > 0.0 {
             if let Some(s) = self.speed.as_mut() {
@@ -2405,6 +2474,23 @@ impl Engine {
 /// in the direction of the speed reference, faded in over ±[`FRIC_OMEGA`].
 /// It supplies the breakaway current a stuck rotor would otherwise wait for
 /// the integrator to wind up (the low-speed stick-slip, session 39).
+/// Cross-saturation gain [rad el/A] at tracker speed `w`: `hfi_xsat`
+/// turning, blending linearly to `hfi_xsat0` at standstill below
+/// `hfi_xsat_w` (either 0: `hfi_xsat` everywhere). The generic250's
+/// tracker drifts ~4× as far per amp standing as turning; one gain either
+/// loses the frame at break-away or overturns it running.
+fn hfi_xsat(p: &impl Fn(u8) -> f32, w: f32) -> f32 {
+    let (x, x0, wx) = (
+        p(param::HFI_XSAT),
+        p(param::HFI_XSAT0),
+        p(param::HFI_XSAT_W),
+    );
+    if x0 == 0.0 || wx <= 0.0 {
+        return x;
+    }
+    x0 + (x - x0) * (w.abs() / wx).min(1.0)
+}
+
 fn fric_ff(i_fric: f32, omega_ref: f32) -> f32 {
     i_fric * (omega_ref / FRIC_OMEGA).clamp(-1.0, 1.0)
 }

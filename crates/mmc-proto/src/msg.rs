@@ -218,7 +218,15 @@ pub mod param {
     /// built-in 0.6 A. Capped at half the board's trip. Negative: the same
     /// current, with the polarity decision inverted (bench diagnostic).
     pub const HFI_POL_A: u8 = 60;
-    pub const COUNT: usize = 61;
+    /// Cross-saturation gain at standstill [rad el/A] (`hfi_xsat` is the
+    /// running one): below `hfi_xsat_w` the drive's correction blends
+    /// linearly from `hfi_xsat` to this. 0 = off (`hfi_xsat` everywhere).
+    /// generic250: about −0.5 rad/A of tracker drift standing, −0.12 turning.
+    pub const HFI_XSAT0: u8 = 61;
+    /// Tracker speed [rad/s el, low-passed] below which `hfi_xsat0` blends
+    /// in; 0 = off.
+    pub const HFI_XSAT_W: u8 = 62;
+    pub const COUNT: usize = 63;
     pub const NAMES: [&str; COUNT] = [
         "r",
         "l",
@@ -281,6 +289,8 @@ pub mod param {
         "hfi_id",
         "hfi_v_hi",
         "hfi_pol_a",
+        "hfi_xsat0",
+        "hfi_xsat_w",
     ];
 }
 
