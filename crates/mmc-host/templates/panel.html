@@ -135,8 +135,10 @@
         <input id="iqset" type="number" step="0.05" min="-1" max="1" value="0.2"></div>
       <button id="iqbtn">Set i_q</button>
     </div>
-    <p class="hint">Space bar = STOP. Firmware trips: |i| &gt; 1.5 A, VBUS &gt; 30 V, driver fault,
-      2 s host silence. Amplitude is clamped on-device (3 V / 1 A). After a fault, STOP re-arms.</p>
+    <p class="hint">Space bar = STOP. Firmware trips (overcurrent, bus voltage, driver fault,
+      2 s host silence) are set per board; current is clamped on-device at <code>iq_limit</code>.
+      After a fault, STOP re-arms. Presets: <code>?mode=sl&amp;amp=3&amp;hz=30</code> in the URL,
+      or the last values applied in this browser.</p>
   </div>
 
   <div class="card" style="margin-top:14px">
@@ -222,8 +224,10 @@ function stop() { post({ cmd: "drive", mode: "off" }); }
 document.getElementById("stop").onclick = stop;
 window.addEventListener("keydown", e => { if (e.code === "Space") { e.preventDefault(); stop(); } });
 document.getElementById("apply").onclick = () => {
-  post({ cmd: "drive", mode: document.getElementById("mode").value,
-         amp: +document.getElementById("amp").value, hz: +document.getElementById("hz").value });
+  const d = { mode: document.getElementById("mode").value,
+              amp: +document.getElementById("amp").value, hz: +document.getElementById("hz").value };
+  try { localStorage.setItem("mmc-panel-drive", JSON.stringify(d)); } catch (_) {}
+  post({ cmd: "drive", ...d });
 };
 document.getElementById("iqbtn").onclick = () => post({ cmd: "iq", iq: +document.getElementById("iqset").value });
 document.getElementById("mode").onchange = () => {
@@ -231,6 +235,19 @@ document.getElementById("mode").onchange = () => {
   document.getElementById("amplabel").textContent =
     m === "volt" ? "Amplitude [V]" : m === "if" ? "Amplitude [A]" : "Startup current [A]";
 };
+// Drive presets: URL query (?mode=sl&amp=3&hz=30) wins, else the last values
+// applied in this browser, else the page defaults. Nothing is sent until Apply.
+(() => {
+  let d = {};
+  try { d = JSON.parse(localStorage.getItem("mmc-panel-drive") || "{}"); } catch (_) {}
+  const q = new URLSearchParams(location.search);
+  for (const k of ["mode", "amp", "hz"]) if (q.has(k)) d[k] = q.get(k);
+  const sel = document.getElementById("mode");
+  if (d.mode && [...sel.options].some(o => o.value === d.mode)) sel.value = d.mode;
+  if (d.amp !== undefined && isFinite(+d.amp)) document.getElementById("amp").value = +d.amp;
+  if (d.hz !== undefined && isFinite(+d.hz)) document.getElementById("hz").value = +d.hz;
+  sel.onchange();
+})();
 
 function h(tag, cls, text) {
   const el = document.createElement(tag);

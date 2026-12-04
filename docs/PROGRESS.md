@@ -33,7 +33,11 @@ motor: bring-up report").
   (`jf2_*`): J ≈ 6.5×10⁻³ kg·m² at the motor, friction i_q = 1.35 A +
   2.3 mA per rad/s el (≈ 0.31 N·m static at the motor). **Reverse gives the
   same J and friction** (`jf2_rev_*`) — the freewheel clutch does not show
-  in the drive's load in either direction.
+  in the drive's load in either direction. **The user confirmed at the bench:
+  negative speed drives the hub (force at the shell); forward only
+  freewheels it.** So the measured J and drag are the motor and gearbox
+  themselves; the bare, unloaded shell adds too little to see. The drive
+  direction for the winch is negative.
 - **Speed PI** from `tools/profile.py`'s rule at bw 25 rad/s el: kp 0.071,
   ki 0.44 (old 0.005/0.05 had ζ ≈ 0.2). Ripple ±1.7 rad/s el, handover
   overshoot 6 rad/s el, 200 → 300 step peaks at 307 and settles to ±1.5,
