@@ -9,7 +9,7 @@ use mmc_core::estim::{RpsiAverager, RpsiCfg, RpsiEstimator};
 #[cfg(feature = "fixq")]
 use mmc_core::fixq::{FixHfi, FixParams};
 use mmc_core::foc::{Decoupling, Foc};
-use mmc_core::hall::{HallAngle, HallMap, HallSpeed, HallTracker};
+use mmc_core::hall::{index_of, HallAngle, HallMap, HallSpeed, HallTracker};
 use mmc_core::hfi::Tracker as HfiTracker;
 use mmc_core::inverter::DeadtimeModel;
 use mmc_core::math::{sin_cos, wrap_angle};
@@ -126,6 +126,17 @@ const HFI_XSAT_TAU: f32 = 0.02;
 /// Tension mode: the tension tapers linearly to zero over this last
 /// fraction of the wind-in speed cap.
 const TENSION_TAPER: f32 = 0.2;
+/// Tension mode: the cap's floor approaching home, as a fraction of it.
+const TENSION_CREEP: f32 = 0.05;
+/// Tension mode: the cap at home, as a fraction of it (a crawl onto the
+/// handle's stop).
+const TENSION_PARK: f32 = 0.01;
+/// Tension mode: share of the friction-only stopping distance the
+/// approach to home may use.
+const TENSION_STOP_MARGIN: f32 = 0.5;
+/// Tension mode: low-pass of the hall speed and of its derivative for the
+/// inertia compensation [s].
+const TENSION_ACC_TAU: f32 = 0.02;
 
 /// Phases of the HFI sensorless start.
 #[derive(Copy, Clone, Debug, PartialEq)]
@@ -253,6 +264,18 @@ pub struct Engine {
     hfi_w_lp: f32,
     /// Tension mode: the slewed tension setpoint [A of q, magnitude].
     tension: f32,
+    /// Hall steps (60° el each, in `hall::SEQUENCE` order) counted since
+    /// boot, whatever the drive is doing, and the last step's index.
+    hall_steps: i32,
+    hall_idx: Option<usize>,
+    /// The rope's home (fully wound) as a [`Self::hall_steps`] count.
+    rope_home: Option<i32>,
+    /// Rope paid out since home [rad, motor mechanical].
+    rope_out: f32,
+    /// Tension mode: the low-passed speed [rad/s el, + winding in] and its
+    /// low-passed derivative, for inertia compensation.
+    tens_w_lp: f32,
+    tens_a: f32,
     /// The integer HFI drive (feature `fixq`), replacing the float HFI path.
     #[cfg(feature = "fixq")]
     fixq: Option<(FixHfi, FixParams)>,
@@ -341,6 +364,12 @@ impl Engine {
             hfi_d_amp: 0.0,
             hfi_w_lp: 0.0,
             tension: 0.0,
+            hall_steps: 0,
+            hall_idx: None,
+            rope_home: None,
+            rope_out: 0.0,
+            tens_w_lp: 0.0,
+            tens_a: 0.0,
             #[cfg(feature = "fixq")]
             fixq: None,
             hall_state_prev: None,
@@ -442,6 +471,21 @@ impl Engine {
         let hall_state = b.hall_state();
         if let Some(h) = hall_state {
             self.hall.update(h, dt);
+        }
+        // Count hall steps from boot on, in any mode: the rope's position
+        // (tension mode) survives a stop, a coast or a fault. A skipped
+        // state counts as two; three (ambiguous) as none.
+        if let Some(i) = hall_state.and_then(index_of) {
+            if let Some(l) = self.hall_idx {
+                self.hall_steps += match (i + 6 - l) % 6 {
+                    1 => 1,
+                    2 => 2,
+                    4 => -2,
+                    5 => -1,
+                    _ => 0,
+                };
+            }
+            self.hall_idx = Some(i);
         }
         // The calibrated hall angle, whenever a drive is built on a board
         // with halls: the angle source of the hall modes and the reference
@@ -886,13 +930,50 @@ impl Engine {
                     };
                     let w = dir * self.omega; // + winding in
                     let fric = fric_ff(p(param::I_FRIC), w) + p(param::FRIC_VISC) * w;
-                    let cap = omega_target.abs();
+                    // Rope paid out since home: hall steps against the
+                    // wind-in direction, 60° el each.
+                    let pp = p(param::POLE_PAIRS).max(1.0);
+                    let steps = self.hall_steps - self.rope_home.unwrap_or(self.hall_steps);
+                    self.rope_out =
+                        -dir * hall_map(&p).dir * steps as f32 * core::f32::consts::FRAC_PI_3 / pp;
+                    // End-stop: the cap scales down to a creep approaching
+                    // home and to a crawl at it, where the handle rests on
+                    // its stop with the tension still on (a user starts a
+                    // rep from there). q cannot brake (a freewheel), so the
+                    // cap is also never more than the drive's friction
+                    // (`i_fric`) can stop in the rope left.
+                    let zone = p(param::TENSION_HOME);
+                    let mut cap = omega_target.abs();
+                    if zone > 0.0 {
+                        let creep = TENSION_CREEP * cap;
+                        let park = TENSION_PARK * cap;
+                        cap *= (self.rope_out / zone).clamp(TENSION_CREEP, 1.0);
+                        let a =
+                            p(param::I_FRIC) * 1.5 * pp * pp * p(param::FLUX) / p(param::INERTIA);
+                        let stop = mmc_core::math::sqrt(
+                            TENSION_STOP_MARGIN * 2.0 * a * (self.rope_out * pp).max(0.0),
+                        );
+                        cap = if self.rope_out <= 0.0 {
+                            park
+                        } else {
+                            cap.min(stop.max(creep))
+                        };
+                    }
                     let k = if cap > 0.0 {
                         (cap - w) / (TENSION_TAPER * cap)
                     } else {
                         1.0
                     };
-                    let q = self.tension * k.clamp(0.0, 1.0) + fric * (1.0 + k).clamp(0.0, 1.0);
+                    // Inertia compensation: the drive supplies `tension_jff`
+                    // of J·α, so the user accelerates less of the rotor.
+                    let g = (dt / TENSION_ACC_TAU).min(1.0);
+                    let w_prev = self.tens_w_lp;
+                    self.tens_w_lp += (w - self.tens_w_lp) * g;
+                    self.tens_a += ((self.tens_w_lp - w_prev) / dt - self.tens_a) * g;
+                    let kt = 1.5 * pp * p(param::FLUX);
+                    let i_j = p(param::TENSION_JFF) * p(param::INERTIA) * self.tens_a / (pp * kt);
+                    let q =
+                        (self.tension + i_j) * k.clamp(0.0, 1.0) + fric * (1.0 + k).clamp(0.0, 1.0);
                     iq_ref = dir * q.clamp(0.0, lim);
                     let out = self.foc.as_mut().unwrap().step(
                         i_abc,
@@ -1499,7 +1580,13 @@ impl Engine {
         let in_pos = self.mode == mode::HALL_POS;
         put(
             channel::POS_M,
-            if in_pos { self.pos_meas / pp } else { 0.0 },
+            if in_pos {
+                self.pos_meas / pp
+            } else if self.mode == mode::HALL_TENSION {
+                self.rope_out
+            } else {
+                0.0
+            },
         );
         self.iq_last = i_dq.q;
         self.i_ab_last = clarke(i_abc);
@@ -1759,6 +1846,13 @@ impl Engine {
             self.mode = mode::SS_SENSORLESS;
             return;
         }
+        // A tension retarget with a negative cap re-homes the rope here.
+        if mode == mode::HALL_TENSION
+            && self.mode == mode::HALL_TENSION
+            && f32::from_bits(sh.cmd_omega.load(Ordering::Relaxed)) < 0.0
+        {
+            self.rope_home = Some(self.hall_steps);
+        }
         // A new mode starts clean, whether from Off or straight from another
         // running mode; only a repeat of the same mode is a live retarget.
         // Each mode unwraps its own control blocks, so switching without
@@ -1919,6 +2013,16 @@ impl Engine {
             self.sl_preload = 0.0;
             // The tension builds from zero at `tension_slew`.
             self.tension = 0.0;
+            // Home: the first tension start after boot, or any start with a
+            // negative cap.
+            if self.rope_home.is_none()
+                || f32::from_bits(sh.cmd_omega.load(Ordering::Relaxed)) < 0.0
+            {
+                self.rope_home = Some(self.hall_steps);
+            }
+            self.rope_out = 0.0;
+            self.tens_w_lp = 0.0;
+            self.tens_a = 0.0;
         } else if mode == mode::HALL_FOC {
             // Same feedforward FOC and speed loop as sensorless, with the
             // amplitude of the command as the i_q authority (under

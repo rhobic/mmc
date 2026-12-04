@@ -653,6 +653,8 @@ fn default_params(cfg: &ServeCfg) -> [f32; param::COUNT] {
         0.0,   // hfi_xsat_w
         0.0,   // fric_visc
         0.0,   // tension_slew (0 = a step)
+        0.0,   // tension_home (0 = no end-stop)
+        0.0,   // tension_jff
     ]
 }
 
@@ -990,6 +992,8 @@ fn sim_param_range(id: u8) -> Option<(f32, f32)> {
         param::HFI_XSAT_W => (0.0, 500.0),
         param::FRIC_VISC => (0.0, 0.1),
         param::TENSION_SLEW => (0.0, 1000.0),
+        param::TENSION_HOME => (0.0, 1000.0),
+        param::TENSION_JFF => (0.0, 1.0),
         id if (param::HALL_W0..param::HALL_W0 + 6).contains(&id) => {
             (std::f32::consts::FRAC_PI_6, std::f32::consts::FRAC_PI_2)
         }

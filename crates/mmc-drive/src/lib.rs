@@ -175,6 +175,8 @@ impl DriveConfig {
             param::HFI_XSAT_W => (0.0, 500.0),
             param::FRIC_VISC => (0.0, 0.1),
             param::TENSION_SLEW => (0.0, 1000.0),
+            param::TENSION_HOME => (0.0, 1000.0),
+            param::TENSION_JFF => (0.0, 1.0),
             // A sector between 30° and 90°: anything outside is a broken
             // sensor or a bad fit, not a placement tolerance.
             id if (param::HALL_W0..param::HALL_W0 + 6).contains(&id) => {

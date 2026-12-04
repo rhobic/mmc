@@ -1749,6 +1749,92 @@ mod tension {
         assert!(q <= 0.0, "{q}");
     }
 
+    /// The rope's position counts from where tension first started (home),
+    /// survives an Off, and a release with an end-stop winds it back to
+    /// home and stops there. A negative cap re-homes.
+    #[test]
+    fn tracks_the_rope_and_stops_at_home() {
+        let mut rig = rig();
+        let pp = rig.board.motor.params.pole_pairs as f32;
+        let step = core::f32::consts::FRAC_PI_3 / pp; // one hall step [rad mech]
+        rig.send(&Message::SetParam {
+            id: param::TENSION_HOME,
+            value: 2.0,
+        });
+        start(&mut rig, 0.5, 200.0);
+        // Pull out at 100 rad/s el for 0.5 s: 50 rad el of rope.
+        user_at(&mut rig, -100.0, 0.5);
+        user_at(&mut rig, 0.0, 0.05); // and holds it there
+        let out = rig.telem(channel::POS_M);
+        let want = 50.0 / pp;
+        println!("paid out {out:.2} rad (want {want:.2})");
+        assert!((out - want).abs() < 2.0 * step, "{out} vs {want}");
+        // Off and back on: home is kept.
+        rig.send(&Message::SetDrive(DriveMode::Off));
+        user_at(&mut rig, 0.0, 0.05);
+        start(&mut rig, 0.5, 200.0);
+        user_at(&mut rig, 0.0, 0.01);
+        let again = rig.telem(channel::POS_M);
+        assert!(
+            (again - out).abs() < 2.0 * step,
+            "lost home: {again} vs {out}"
+        );
+        // Released: winds back to home, creeping in, and stops.
+        rig.run(3.0);
+        let end = rig.telem(channel::POS_M);
+        let w = rig.board.motor.omega_e();
+        println!("released: ends {end:.2} rad from home at {w:.1} rad/s el");
+        // Creep speed and the hall speed's lag: a few steps (7 mm of rope
+        // per 3 on the generic250 winch).
+        assert!(end.abs() < 4.0 * step, "stopped {end} from home");
+        assert!(w.abs() < 20.0, "still moving at {w}");
+        // Pull out a little, re-home there with a negative cap.
+        user_at(&mut rig, -100.0, 0.2);
+        start(&mut rig, 0.5, -200.0);
+        rig.run(0.01);
+        let rehomed = rig.telem(channel::POS_M);
+        assert!(rehomed.abs() < 2.0 * step, "re-home left {rehomed}");
+    }
+
+    /// With `tension_jff` 1 the drive supplies the rotor's J·α: a user
+    /// accelerating the rope out feels the tension, not the inertia too.
+    #[test]
+    fn inertia_compensation() {
+        let a = 400.0; // user's acceleration paying out [rad/s² el]
+        let mut q = [0.0f32; 2];
+        for (i, jff) in [0.0f32, 1.0].into_iter().enumerate() {
+            let mut rig = rig();
+            rig.send(&Message::SetParam {
+                id: param::TENSION_JFF,
+                value: jff,
+            });
+            start(&mut rig, 1.0, 400.0);
+            user_at(&mut rig, 0.0, 0.1);
+            let pp = rig.board.motor.params.pole_pairs as f32;
+            let n = (0.6 * rig.hz as f32) as u32;
+            let (mut sum, mut k) = (0.0, 0);
+            for t in 0..n {
+                let w = -a * t as f32 / rig.hz as f32;
+                rig.board.motor.omega_m = w / pp;
+                rig.run(1.0 / rig.hz as f32);
+                if t > n / 2 {
+                    sum += rig.telem(channel::IQ_REF);
+                    k += 1;
+                }
+            }
+            q[i] = sum / k as f32;
+        }
+        // J·α/kt = 1e-3 · (400/7) / 0.084 = 0.68 A less with compensation.
+        let want = 1e-3 * (a / 7.0) / (1.5 * 7.0 * 0.008);
+        println!(
+            "q without {:.3}, with {:.3}: less by {:.3} (want {want:.3})",
+            q[0],
+            q[1],
+            q[0] - q[1]
+        );
+        assert!((q[0] - q[1] - want).abs() < 0.12, "{q:?}");
+    }
+
     /// Tension builds at `tension_slew`, not in a step.
     #[test]
     fn tension_slews() {

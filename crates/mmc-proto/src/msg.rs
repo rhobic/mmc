@@ -231,7 +231,20 @@ pub mod param {
     pub const FRIC_VISC: u8 = 63;
     /// Tension mode: slew of the tension setpoint [A/s]; 0 = a step.
     pub const TENSION_SLEW: u8 = 64;
-    pub const COUNT: usize = 65;
+    /// Tension mode end-stop: the rope's home (fully wound) is the hall
+    /// count at the first tension start after boot (or at a start with a
+    /// negative `omega_max`); within this much rope of it [rad, motor
+    /// mechanical] the wind-in cap scales down to a creep, never faster than
+    /// friction alone can stop in the rope left (q cannot brake), and at it
+    /// to a crawl: the handle rests on its stop with the tension on.
+    /// 0 = no end-stop.
+    pub const TENSION_HOME: u8 = 65;
+    /// Tension mode inertia compensation: the fraction of `inertia` × the
+    /// rotor's acceleration (from the hall speed, low-passed) the drive
+    /// supplies, so the user does not; 0 = off. Bounded by the tension
+    /// (q never reverses).
+    pub const TENSION_JFF: u8 = 66;
+    pub const COUNT: usize = 67;
     pub const NAMES: [&str; COUNT] = [
         "r",
         "l",
@@ -298,6 +311,8 @@ pub mod param {
         "hfi_xsat_w",
         "fric_visc",
         "tension_slew",
+        "tension_home",
+        "tension_jff",
     ];
 }
 
@@ -384,8 +399,11 @@ pub enum DriveMode {
     /// amps; its sign is the wind-in direction, and i_q never takes the
     /// other sign: a freewheel hub cannot transmit it) plus friction
     /// compensation (`i_fric`, `fric_visc`), so the rope carries the
-    /// tension whichever way it moves. `omega_max` [rad/s el, > 0] caps the
-    /// wind-in speed: a released rope retracts no faster. Wire code 10.
+    /// tension whichever way it moves. `omega_max` [rad/s el] caps the
+    /// wind-in speed: a released rope retracts no faster. Negative: the
+    /// same cap, and this start's position becomes the rope's home
+    /// (`tension_home`). Telemetry `pos_m` is the rope paid out since home
+    /// [rad, motor mechanical]. Wire code 10.
     HallTension { amps: f32, omega_max: f32 },
 }
 
