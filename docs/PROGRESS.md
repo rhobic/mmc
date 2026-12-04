@@ -3,6 +3,45 @@
 Newest first. Every session that changes the project appends here: what landed,
 what was decided, what's next. The stable plan lives in [PLAN.md](PLAN.md).
 
+## 2026-12-04 — session 52: generic250 spins sensorless; ψ, J, friction; loops tuned (fw 2)
+
+Bench 3 (EVLSERVO1) with the winch-hub `generic250`, supply raised 12 V →
+22 V (2 A limit). Data in `testresults/evlservo1-generic250/`; a report
+with the plots is a private claude.ai dashboard ("EVLSERVO1 + generic250 hub
+motor: bring-up report").
+
+- **Break-away needs ~3 A in I-f.** 0.8 A: nothing; 1.5 A: a creep felt;
+  3 A at ±1 Hz el: moving (user, by hand/eye). At 3 A on 22 V the needed
+  |v| rose 0.70 → 0.93 V from 2 → 5 Hz el (back-EMF: the rotor follows),
+  then fell back at 10 and 20 Hz el: a fixed-frequency step from rest pulls
+  out. (`if_*`; the first "2 A" run really ran 0.8 A on the default limit.)
+- **ψ = 15.3 mWb from a hand spin, stage off** (Rigol CH1/CH2 on U/V, U−V
+  peak / √3ω per cycle; middle half 15.26–15.37 over 164 cycles at
+  10–70 Hz el; `handspin_bemf*`). With the stage off the phases idle at
+  ~9 V on a 22 V bus: trigger there, not at 0. Pole pairs still assumed 10;
+  a ~2.6 Hz sideband on the speed spectrum may be once per motor turn,
+  which would mean ~12. Unconfirmed — count shell turns in a hand spin.
+- **Sensorless start works** (`sl_try1`): I-f ramp at 3 A with ~1 rad load
+  angle, handover at 150 rad/s el, speed loop holding 188.5 rad/s el;
+  v_q = ψω + Ri + dead time (3.36 V vs 3.05 V + ~0.37 V).
+- **Speed steps tripped ST_FAULT_OC at the old 5 A** (`jf_up/down`):
+  ripple at exactly 1× f_e (i_d ±3 A around 0, ω̂ ±21 rad/s el) on top of
+  3 A. A 1× f_e signature is a DC error in the observer's voltage integral
+  (leak 20 rad/s), not a mechanical resonance. **fw 2: `i_trip` 8 A.**
+  **cur_bw 1000 → 2500 cut the ripple ~5×** (`damp_bw*`; 4000 no better).
+- **Inertia and friction** from 200 ↔ 350 rad/s el steps at 120 rad/s²
+  (`jf2_*`): J ≈ 6.5×10⁻³ kg·m² at the motor, friction i_q = 1.35 A +
+  2.3 mA per rad/s el (≈ 0.31 N·m static at the motor). **Reverse gives the
+  same J and friction** (`jf2_rev_*`) — the freewheel clutch does not show
+  in the drive's load in either direction.
+- **Speed PI** from `tools/profile.py`'s rule at bw 25 rad/s el: kp 0.071,
+  ki 0.44 (old 0.005/0.05 had ζ ≈ 0.2). Ripple ±1.7 rad/s el, handover
+  overshoot 6 rad/s el, 200 → 300 step peaks at 307 and settles to ±1.5,
+  peak phase current 3.5 A (`step_bw15/25`). Persisted: `tuned_v1.json`
+  (iq_limit 3 A, omega_accel 120).
+- Next: confirm pole pairs; `profile --only vdead` and a higher observer
+  leak to remove the 1× f_e error at its source; halls.
+
 ## 2026-12-04 — session 51: EVLSERVO1 bring-up, `mmc-fw-g431` fw 1 (bench 3, no motor)
 
 New board crate for the ST EVLSERVO1 (STSPIN32G4 = STM32G431 + gate driver;

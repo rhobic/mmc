@@ -1,0 +1,17 @@
+{
+  "command": "mmc-host capture --serial COM5 --baud 1000000 --divider 20 --duration 12",
+  "description": "Ad-hoc telemetry capture.",
+  "notes": [
+    "Captured live from mmc-g431 (BoardG431) over mmc-proto; 8894 frames."
+  ],
+  "order": 100,
+  "params": {
+    "divider": 20,
+    "drive": "Sensorless { amps: 3.0, omega_e: 199.99379 }",
+    "drive_step": "Sensorless { amps: 3.0, omega_e: 300.0221 }",
+    "duration_s": 12.0,
+    "iq_A": null
+  },
+  "title": "step bw25",
+  "unix_time": 1796404538
+}

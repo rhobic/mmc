@@ -120,9 +120,11 @@ const SPEC: BoardSpec = BoardSpec {
     ctrl_hz: CTRL_FREQ_HZ,
     // 0.5 mΩ × gain 20.
     cur_volts_per_amp: 0.01,
-    // The stage is good for far more; this protects the small bench motors
-    // (62 ADC counts). Raise it with the motor, not with the board.
-    i_trip: 5.0,
+    // The stage is good for far more; this protects the bench motor
+    // (100 ADC counts). Raise it with the motor, not with the board: 8 A
+    // for the generic250 hub, which needs 3 A of i_q to break away and
+    // swings ±3 A on d on top of that while running sensorless.
+    i_trip: 8.0,
     // Below the power board's hardware brake comparator (on at 65 V).
     vbus_max: 60.0,
     // The driver's VCC UVLO releases at 5.5 V and its buck drops out below
@@ -187,7 +189,7 @@ static SHARED: Shared<BURST> = Shared::new(
     DriveConfig {
         spec: SPEC,
         kind: DeviceKind::BoardG431,
-        fw_version: 1,
+        fw_version: 2,
         name: "mmc-g431",
         defaults: DEFAULTS,
     },

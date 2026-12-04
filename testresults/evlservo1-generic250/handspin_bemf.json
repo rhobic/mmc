@@ -1,0 +1,17 @@
+{
+ "title": "generic250 hand-spin back-EMF (stage off, VM 21.6 V)",
+ "method": "Rigol CH1=phase U, CH2=phase V to GND, 500 kSa/s decimated to 10 kSa/s; U-V line-to-line; psi = V_LL,pk/(sqrt(3)*omega_e) per electrical cycle",
+ "electrical_cycles": 166,
+ "psi_Wb_median": 0.0153,
+ "psi_Wb_IQR": [
+  0.01526,
+  0.01537
+ ],
+ "cycles_used": 164,
+ "f_e_range_Hz": [
+  10,
+  70
+ ],
+ "idle_phase_bias_V": 9.1,
+ "pole_pairs": "pending shell turn count"
+}
