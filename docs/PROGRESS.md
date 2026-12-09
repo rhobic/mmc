@@ -3,6 +3,44 @@
 Newest first. Every session that changes the project appends here: what landed,
 what was decided, what's next. The stable plan lives in [PLAN.md](PLAN.md).
 
+## 2026-12-09 — session 53: generic250 low speed; the twin points at drive-train compliance
+
+Where the bench stands (G431 fw 10, `testresults/evlservo1-generic250/lowspeed-hb/`):
+the hand-back to HFI holds 5 Hz el on the friction current; 4 Hz el and
+below fail, the hub sticking around 15–20 rad/s el on ~2 A, with the
+standstill cross-saturation reading ~4× the running value. Fw 10 also adds
+`HallTension` (cable machine / winch) and rope home; those need the hub's
+halls.
+
+On the private twin (generic250 + EVLSERVO1 preset, the bench's measured
+saliency, cross-saturation and polarity contrast; carrier response matched
+to the bench):
+
+- **Ruled out, each alone:** stronger cross-saturation, bench-level current
+  noise, phase-V gain/offset error between ADC2 and ADC1, gearbox backlash,
+  and stiction on a stiff gear. With them the twin holds every target the
+  bench failed.
+- **A compliant drive train reproduces the failure.** A two-mass model
+  (rotor, mesh spring across backlash, hub side with friction and
+  stiction) with a mesh resonance near 9 Hz holds 5 Hz el and fails at
+  15–20 rad/s el and below, as the bench does; a stiffer mesh (≥ ~18 Hz)
+  holds. The stiffness is not arbitrary: read as real wind-up of the
+  gearbox and freewheel rather than cross-saturation, the bench's
+  standstill −0.5 rad el/A implies about that resonance. If so, HFI reads
+  the rotor correctly at standstill and `hfi_xsat0` corrects a real motion.
+- **A setting that holds on the twin with that drive train:** `hfi_bw` 25
+  and the speed gains halved (`speed_kp` 0.035, `speed_ki` 0.22) on top of
+  `hb_acc30.json` hold the hand-back from 5 Hz el down to standstill.
+- New fw code reviewed (hand-back hardening, `hfi_xsat0` schedule,
+  `HallTension`): every new division and clamp is guarded; no ISR hazard
+  found.
+
+**Next on the bench:** (1) the hand-back to 15 / 8 / 3 rad/s el with the
+setting above; (2) the halls (on the rotor) against the HFI angle at
+standstill under i_q: if the halls move with the tracker, the drift is
+wind-up, not cross-saturation; (3) a small i_q step at rest, looking for a
+5–15 Hz ring.
+
 ## 2026-12-04 — session 52: generic250 spins sensorless; ψ, J, friction; loops tuned (fw 2)
 
 Bench 3 (EVLSERVO1) with the winch-hub `generic250`, supply raised 12 V →
